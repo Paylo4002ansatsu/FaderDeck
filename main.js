@@ -1,7 +1,5 @@
 'use strict';
-// FaderDeck para macOS: processo principal do Electron.
-// Sobe a ponte (server.cjs) dentro do app, fica na barra de menus e oferece o QR de pareamento
-// dentro do próprio painel (botão "Conectar celular", atalho ⌘K, menu da barra e menu do app).
+// Processo principal do Electron: sobe a ponte e oferece o QR de pareamento no painel.
 const {
   app,
   BrowserWindow,
@@ -69,10 +67,9 @@ app.on('before-quit', (event) => {
 });
 
 async function boot() {
-  const dataDir = app.getPath('userData'); // ~/Library/Application Support/FaderDeck
+  const dataDir = app.getPath('userData');
   fs.mkdirSync(dataDir, { recursive: true });
   const firstRun = !fs.existsSync(path.join(dataDir, '.faderdeck-token'));
-  if (firstRun) await offerImport(dataDir, true);
 
   process.env.FADERDECK_DATA_DIR = dataDir;
   try {
@@ -97,12 +94,9 @@ async function boot() {
   await refreshStatus();
 
   const openedAtLogin = app.getLoginItemSettings().wasOpenedAtLogin;
-  if (openedAtLogin) return; // iniciou com o Mac: fica só na barra de menus
+  if (openedAtLogin) return;
   await openPanel();
-  if (firstRun) {
-    autoQrDone = true;
-    await showQr();
-  } else
+  if (!firstRun)
     autoQrTimer = setTimeout(() => {
       autoShowQrIfNeeded().catch(reportPanelError);
     }, AUTO_QR_DELAY_MS);
@@ -315,11 +309,23 @@ function buildTrayMenu() {
       { type: 'separator' },
       { label: 'Renovar código de pareamento…', click: renewToken },
       {
-        label: 'Importar dados da ponte antiga…',
-        click: () => offerImport(app.getPath('userData'), false),
+        label: 'Configurações',
+        submenu: [
+          {
+            label: 'Importar dados da ponte antiga…',
+            click: () =>
+              offerImport(app.getPath('userData')).catch((error) => {
+                console.error('Não foi possível importar os dados da ponte:', error);
+                dialog.showErrorBox(
+                  'FaderDeck',
+                  `Não foi possível importar os dados da ponte. Reinicie o FaderDeck e tente novamente.\n\n${error.message}`,
+                );
+              }),
+          },
+        ],
       },
       {
-        label: 'Abrir ao iniciar o Mac',
+        label: 'Abrir ao iniciar o computador',
         type: 'checkbox',
         checked: app.getLoginItemSettings().openAtLogin,
         click: (item) =>
@@ -370,24 +376,11 @@ async function renewToken() {
 }
 
 // ---------- importar dados da ponte antiga ----------
-async function offerImport(dataDir, isFirstRun) {
-  if (isFirstRun) {
-    const ask = await dialog.showMessageBox({
-      type: 'question',
-      buttons: ['Escolher pasta…', 'Começar do zero'],
-      defaultId: 1,
-      cancelId: 1,
-      message: 'Você já usava a ponte FaderDeck (fader-bridge) neste Mac?',
-      detail:
-        'Se sim, escolha a pasta antiga para trazer o painel e o código de pareamento. Seus celulares continuam conectados sem novo QR.',
-    });
-    if (ask.response !== 0) return;
-  }
+async function offerImport(dataDir) {
   const picked = await dialog.showOpenDialog({
     title: 'Escolha a pasta antiga do fader-bridge',
     properties: ['openDirectory'],
-    message:
-      'A pasta que contém faderdeck-layout.json e .faderdeck-token (arquivos ocultos: Cmd+Shift+. no Finder).',
+    message: 'Escolha a pasta que contém faderdeck-layout.json e .faderdeck-token.',
   });
   if (picked.canceled || !picked.filePaths[0]) return;
   const source = picked.filePaths[0];
@@ -412,12 +405,10 @@ async function offerImport(dataDir, isFirstRun) {
       } catch {}
     }
   }
-  if (!isFirstRun) {
-    await dialog.showMessageBox({
-      message: 'Dados importados.',
-      detail: 'O FaderDeck vai reiniciar.',
-    });
-    app.relaunch();
-    app.exit(0);
-  }
+  await dialog.showMessageBox({
+    message: 'Dados importados.',
+    detail: 'O FaderDeck vai reiniciar.',
+  });
+  app.relaunch();
+  app.exit(0);
 }

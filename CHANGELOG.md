@@ -3,6 +3,20 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.11
+
+### Destaques para você
+
+- Comece a usar o FaderDeck sem perguntas de migração na primeira abertura.
+- Importe os dados da ponte antiga quando quiser pelo menu Configurações.
+- Encontre uma dica prática para mapear faders na DAW, no aplicativo e no guia.
+
+### Correções & Arquitetura
+
+- Inicialização sem diálogo de migração ou QR automático em instalações novas.
+- Orientações de importação e inicialização adaptadas a Windows e macOS.
+- Atualização do cache e testes de inicialização, importação e guias responsivos.
+
 ## 1.0.10
 
 ### Destaques para você

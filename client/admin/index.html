@@ -246,6 +246,23 @@
           <select id="input"></select>
           <button id="save" class="full" type="button" disabled>Aplicar portas MIDI</button>
           <div id="midi-warning" class="note warn" hidden></div>
+          <aside class="note midi-mapping-tip" aria-labelledby="midi-mapping-tip-title">
+            <h3 id="midi-mapping-tip-title">Dica importante antes de mapear seus faders</h3>
+            <p>
+              Se a DAW recebe MIDI, mas o controle reage como liga/desliga ou o volume não se move,
+              tente mapear com o fader da DAW levemente levantado em vez de zerado (−∞ dB ou 0). O
+              comportamento varia entre DAWs e hosts VST; confira também se o CC é contínuo ou
+              absoluto. Ajuste o volume de escuta para um nível seguro antes de começar.
+            </p>
+            <ol>
+              <li>
+                Com MIDI Learn desativado, suba o fader da DAW para cerca de 15% a 30% do curso.
+              </li>
+              <li>Ative o MIDI Learn na DAW ou no host VST e selecione o parâmetro.</li>
+              <li>Deslize o fader correspondente no celular ou tablet de baixo até em cima.</li>
+              <li>Desative o MIDI Learn e teste o movimento completo.</li>
+            </ol>
+          </aside>
           <div class="note">
             Computador e celular precisam estar no mesmo Wi-Fi. Redes de convidados podem bloquear a
             comunicação entre aparelhos.

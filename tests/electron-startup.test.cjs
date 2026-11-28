@@ -1,0 +1,194 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const mainSource = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+
+async function startMain(dataDir, platform) {
+  const calls = {
+    messages: [],
+    openDialogs: [],
+    errors: [],
+    scripts: [],
+    timeouts: [],
+    relaunches: 0,
+    exits: [],
+    starts: 0,
+    shutdowns: 0,
+    windows: 0,
+  };
+  const app = new EventEmitter();
+  Object.assign(app, {
+    requestSingleInstanceLock: () => true,
+    whenReady: () => Promise.resolve(),
+    getPath: (name) => (name === 'userData' ? dataDir : os.tmpdir()),
+    getVersion: () => '1.0.10',
+    getLoginItemSettings: () => ({ wasOpenedAtLogin: false, openAtLogin: false }),
+    setLoginItemSettings: () => {},
+    quit: () => {},
+    exit: (code) => calls.exits.push(code),
+    relaunch: () => calls.relaunches++,
+  });
+  const bridge = {
+    start: async () => {
+      calls.starts++;
+      const tokenPath = path.join(dataDir, '.faderdeck-token');
+      if (!fs.existsSync(tokenPath)) fs.writeFileSync(tokenPath, 'new-pairing-token');
+      return 8787;
+    },
+    getLanPort: () => 8788,
+    hasMidi: () => true,
+    getToken: () => 'token',
+    shutdown: async () => {
+      calls.shutdowns++;
+    },
+  };
+  class BrowserWindow {
+    constructor() {
+      calls.windows++;
+      this.webContents = {
+        on: () => {},
+        setWindowOpenHandler: () => {},
+        getURL: () => 'http://127.0.0.1:8787/',
+        executeJavaScript: async (script) => calls.scripts.push(script),
+      };
+    }
+    on() {}
+    isDestroyed() {
+      return false;
+    }
+    show() {}
+    focus() {}
+    async loadURL() {}
+  }
+  class Tray {
+    setToolTip() {}
+    setTitle() {}
+    setContextMenu(menu) {
+      calls.trayMenu = menu;
+    }
+  }
+  const electron = {
+    app,
+    BrowserWindow,
+    Tray,
+    Menu: { buildFromTemplate: (template) => template, setApplicationMenu: () => {} },
+    nativeImage: { createFromPath: () => ({ setTemplateImage: () => {} }) },
+    dialog: {
+      showMessageBox: async (options) => {
+        calls.messages.push(options);
+        return { response: 0 };
+      },
+      showOpenDialog: async (options) => {
+        calls.openDialogs.push(options);
+        return calls.selection || { canceled: true, filePaths: [] };
+      },
+      showErrorBox: (title, message) => calls.errors.push({ title, message }),
+    },
+    shell: { openPath: async () => '', openExternal: async () => {} },
+    clipboard: { writeText: () => {} },
+    ipcMain: { handle: () => {} },
+  };
+  const dependencies = {
+    electron,
+    './electron-utils.cjs': require('../electron-utils.cjs'),
+    './bridge/bonjour-advertisement.cjs': { advertiseLanService: () => () => {} },
+    './bridge/update-downloader.cjs': { createUpdateDownloader: () => ({}) },
+    './server.cjs': bridge,
+  };
+  vm.runInNewContext(mainSource, {
+    require: (name) => dependencies[name] || require(name),
+    __dirname: root,
+    process: { platform, env: {} },
+    console,
+    fetch: async () => ({ json: async () => ({ remoteClients: 0 }) }),
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout: (callback) => {
+      calls.timeouts.push(callback);
+      return 1;
+    },
+    clearTimeout: () => {},
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.errors, []);
+  return calls;
+}
+
+test('fresh installations start without migration dialogs or automatic QR popups', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-first-run-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  for (const [platform, existingDirectory] of [
+    ['darwin', false],
+    ['win32', true],
+  ]) {
+    const dataDir = path.join(directory, platform);
+    if (existingDirectory) fs.mkdirSync(dataDir);
+    const calls = await startMain(dataDir, platform);
+    assert.equal(calls.starts, 1);
+    assert.equal(calls.windows, 1);
+    assert.equal(
+      fs.readFileSync(path.join(dataDir, '.faderdeck-token'), 'utf8'),
+      'new-pairing-token',
+    );
+    assert.deepEqual(calls.openDialogs, []);
+    assert.deepEqual(calls.messages, []);
+    assert.deepEqual(calls.timeouts, []);
+    assert.equal(
+      calls.scripts.some((script) => script.includes('window.__fdShowQr &&')),
+      false,
+    );
+  }
+});
+
+test('legacy import remains available in settings and preserves existing files', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-import-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const dataDir = path.join(directory, 'current');
+  const legacyDir = path.join(directory, 'legacy');
+  fs.mkdirSync(dataDir);
+  fs.mkdirSync(legacyDir);
+  fs.writeFileSync(path.join(dataDir, '.faderdeck-token'), 'current-token');
+  fs.writeFileSync(path.join(dataDir, 'faderdeck-layout.json'), 'current-layout');
+  fs.writeFileSync(path.join(legacyDir, '.faderdeck-token'), 'legacy-token');
+  fs.writeFileSync(path.join(legacyDir, 'faderdeck-layout.json'), 'legacy-layout');
+  const calls = await startMain(dataDir, 'win32');
+  assert.equal(calls.timeouts.length, 1);
+  assert.deepEqual(calls.openDialogs, []);
+  assert.ok(calls.trayMenu.some((item) => item.label === 'Abrir ao iniciar o computador'));
+  const settings = calls.trayMenu.find((item) => item.label === 'Configurações');
+  const importer = settings.submenu.find(
+    (item) => item.label === 'Importar dados da ponte antiga…',
+  );
+  await importer.click();
+  assert.equal(calls.shutdowns, 0);
+  assert.equal(calls.relaunches, 0);
+  calls.selection = { canceled: false, filePaths: [legacyDir] };
+  await importer.click();
+  assert.equal(calls.openDialogs.length, 2);
+  assert.doesNotMatch(calls.openDialogs[0].message, /Finder|Mac/);
+  assert.equal(calls.shutdowns, 1);
+  assert.equal(fs.readFileSync(path.join(dataDir, '.faderdeck-token'), 'utf8'), 'legacy-token');
+  assert.equal(
+    fs.readFileSync(path.join(dataDir, '.faderdeck-token.bak'), 'utf8'),
+    'current-token',
+  );
+  assert.equal(
+    fs.readFileSync(path.join(dataDir, 'faderdeck-layout.json'), 'utf8'),
+    'legacy-layout',
+  );
+  assert.equal(
+    fs.readFileSync(path.join(dataDir, 'faderdeck-layout.json.bak'), 'utf8'),
+    'current-layout',
+  );
+  assert.equal(calls.messages[0].message, 'Dados importados.');
+  assert.equal(calls.relaunches, 1);
+  assert.deepEqual(calls.exits, [0]);
+});

@@ -84,6 +84,32 @@ test.afterAll(async () => {
   if (directory) fs.rmSync(directory, { recursive: true, force: true });
 });
 
+test('MIDI configuration displays the mapping tip on desktop and mobile', async ({ browser }) => {
+  const context = await browser.newContext({
+    userAgent: 'Mozilla/5.0 Chrome/140.0.0.0 Electron/38.0.0',
+    serviceWorkers: 'block',
+  });
+  const page = await context.newPage();
+  try {
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`http://127.0.0.1:${bridge.getPort()}/bridge`);
+      await page.locator('.bridge-tools > summary').click();
+      const tip = page.locator('.midi-mapping-tip');
+      await expect(tip.getByRole('heading', { name: /dica importante/i })).toBeVisible();
+      await expect(tip.locator('li')).toHaveCount(4);
+      expect(
+        await page.locator('html').evaluate((element) => element.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      expect(await tip.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+        await tip.evaluate((element) => element.clientWidth),
+      );
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('desktop, phone and DAW synchronize controls and QR connection feedback', async ({
   browser,
 }) => {

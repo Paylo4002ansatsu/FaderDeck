@@ -140,6 +140,23 @@ test('plan comparison and real screenshots remain usable on desktop and mobile',
   }
 });
 
+test('MIDI mapping tip remains readable on desktop and mobile', async ({ page }) => {
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/guia-midi-windows.html#dica-midi-learn');
+    const tip = page.locator('#dica-midi-learn');
+    await expect(tip.getByRole('heading', { name: /dica importante/i })).toBeVisible();
+    await expect(tip.locator('li')).toHaveCount(4);
+    await expect(tip).toContainText('15% a 30%');
+    const bounds = await tip.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect(await tip.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+      await tip.evaluate((element) => element.clientWidth),
+    );
+  }
+});
+
 test('Windows 64-bit visitor can start the installer download from the smart button', async ({
   browser,
   baseURL,

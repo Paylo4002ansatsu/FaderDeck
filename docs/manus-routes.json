@@ -1,6 +1,6 @@
 {
   "routes": [
-    { "path": "/", "title": "FaderDeck — Controlador MIDI para macOS" },
+    { "path": "/", "title": "FaderDeck — Controlador MIDI para Windows e macOS" },
     { "path": "/guia-midi-windows.html", "title": "Configuração MIDI do FaderDeck no Windows" }
   ]
 }

@@ -32,12 +32,16 @@ Baixe o instalador na página de [Releases](https://github.com/Paylo4002ansatsu/
 
 No macOS, permita o acesso à rede local quando solicitado. O app não é assinado/notarizado e pode exigir autorização em **Privacidade e Segurança**. No Windows, o fornecedor do loopMIDI não confirma compatibilidade com Windows 11; consulte seus requisitos atuais.
 
+Para importar um painel e código de pareamento de uma ponte antiga, abra o menu do ícone do FaderDeck e escolha **Configurações → Importar dados da ponte antiga**. Selecione a pasta que contém `faderdeck-layout.json` e/ou `.faderdeck-token`; os arquivos atuais são preservados com a extensão `.bak` antes da importação.
+
 ## Conecte e toque
 
 1. Abra o FaderDeck, entre na sua conta e configure a porta MIDI conforme seu sistema.
 2. Conecte computador e celular ou tablet à mesma rede Wi-Fi, sem isolamento entre dispositivos.
 3. Clique em **Conectar celular**, leia o QR Code e abra o endereço no navegador.
 4. Habilite a entrada **FaderDeck** na DAW e associe os controles usando MIDI Learn.
+
+**Dica para MIDI Learn:** antes de ativar o mapeamento, experimente subir o fader da DAW para 15% a 30% do curso e, depois, percorra todo o fader no FaderDeck. [Veja os quatro passos e orientações](https://fader-deck.vercel.app/guia-midi-windows.html#dica-midi-learn).
 
 Para espelhar mudanças da DAW, configure também a entrada MIDI no FaderDeck e o envio de retorno na DAW. Veja o [guia visual para Windows](https://fader-deck.vercel.app/guia-midi-windows.html) para ChurchDAW e Kontakt.
 

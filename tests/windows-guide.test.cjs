@@ -96,6 +96,27 @@ test('guide documents verified Windows setup and all requested DAWs without inve
   assert.equal(clientGuide.includes('Node.js no app desktop'), true);
 });
 
+test('installed and published guides provide the same practical MIDI Learn tip', () => {
+  const guides = [docsGuidePath, clientGuidePath].map((guidePath) =>
+    fs.readFileSync(guidePath, 'utf8'),
+  );
+  const tips = guides.map(
+    (guide) => guide.match(/<aside class="mapping-tip"[\s\S]*?<\/aside>/)?.[0],
+  );
+  assert.ok(tips[0]);
+  assert.ok(tips[1]);
+  const normalize = (html) => html.replace(/>\s+/g, '>').replace(/\s+</g, '<').replace(/\s+/g, ' ');
+  assert.equal(normalize(tips[0]), normalize(tips[1]));
+  assert.match(tips[0], /id="dica-midi-learn"/);
+  assert.match(tips[0], /15% a 30%/);
+  assert.match(tips[0], /CC contínuo ou absoluto/);
+  assert.equal([...tips[0].matchAll(/<li>/g)].length, 4);
+  assert.match(
+    fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8'),
+    /guia-midi-windows\.html#dica-midi-learn/,
+  );
+});
+
 test('guide route is declared and Electron packaging includes client guide assets', () => {
   const routes = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'manus-routes.json'), 'utf8'));
   assert.ok(routes.routes.some((route) => route.path === '/guia-midi-windows.html'));

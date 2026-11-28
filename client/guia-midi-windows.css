@@ -732,6 +732,27 @@ figcaption strong {
   margin-top: 0;
   font-size: 22px;
 }
+.mapping-tip {
+  margin: 22px 0 28px;
+  padding: clamp(17px, 3vw, 24px);
+  border: 1px solid #896627;
+  border-left: 4px solid var(--gold);
+  border-radius: 12px;
+  background: #251e12;
+}
+.step .mapping-tip h3 {
+  margin: 0 0 12px;
+  color: #ffd38a;
+  font-size: clamp(18px, 2.5vw, 21px);
+}
+.step .mapping-tip p,
+.step .mapping-tip li {
+  color: #f5e6ca;
+  font-size: 15px;
+}
+.mapping-tip ol {
+  margin-bottom: 0;
+}
 .callout {
   margin: 14px 0;
   padding: 13px 15px;
