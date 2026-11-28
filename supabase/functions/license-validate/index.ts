@@ -35,9 +35,17 @@ Deno.serve(async (request: Request): Promise<Response> => {
       p_reactivate: body.reactivate === true,
     });
     if (error) throw error;
-    if (data?.allowed === true && body.offline_grace_hours !== 72) {
-      data.offline_grace_until = new Date(Date.parse(data.server_time) + 24 * 60 * 60 * 1000)
-        .toISOString();
+    if (data?.allowed === true) {
+      if (body.offline_grace_hours === 360) {
+        const hours = data.kind === 'license' ? 360 : 24;
+        data.offline_grace_until = new Date(
+          Date.parse(data.server_time) + hours * 60 * 60 * 1000,
+        ).toISOString();
+      } else if (body.offline_grace_hours !== 72) {
+        data.offline_grace_until = new Date(
+          Date.parse(data.server_time) + 24 * 60 * 60 * 1000,
+        ).toISOString();
+      }
     }
     return jsonResponse(data);
   } catch (error) {

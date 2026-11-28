@@ -31,6 +31,8 @@ function makeChecker({ platform = 'darwin', release, fetchImpl, timeoutMs = 4000
   return createUpdateChecker({
     packageJsonPath: fixturePackage,
     platform,
+    arch: 'x64',
+    osRelease: '23.0.0',
     timeoutMs,
     cacheTtlMs: 0,
     fetchImpl:
@@ -66,23 +68,38 @@ test('compares released versions including prefix v and prerelease tags', () => 
   assert.equal(compareVersions('not-a-version', '1.0.5'), null);
 });
 
-test('selects macOS DMG before ZIP and Windows EXE assets', () => {
+test('selects compatible macOS and Windows installers, never ZIP or the wrong architecture', () => {
   const assets = [
-    { name: 'FaderDeck-Mac.zip', browser_download_url: 'https://github.com/a/mac.zip' },
+    {
+      name: 'FaderDeck-Mac-Monterey-Intel.dmg',
+      browser_download_url: 'https://github.com/a/intel.dmg',
+    },
     { name: 'FaderDeck-Mac.dmg', browser_download_url: 'https://github.com/a/mac.dmg' },
     { name: 'FaderDeck-Windows-Setup.exe', browser_download_url: 'https://github.com/a/app.exe' },
   ];
 
   assert.equal(
-    selectDownloadUrl(assets, 'darwin', 'https://github.com/releases/latest'),
+    selectDownloadUrl(assets, 'darwin', 'https://github.com/releases/latest', 'arm64', '23'),
     'https://github.com/a/mac.dmg',
   );
   assert.equal(
-    selectDownloadUrl(assets, 'win32', 'https://github.com/releases/latest'),
+    selectDownloadUrl(assets, 'darwin', 'https://github.com/releases/latest', 'x64', '21'),
+    'https://github.com/a/intel.dmg',
+  );
+  assert.equal(
+    selectDownloadUrl(assets, 'win32', 'https://github.com/releases/latest', 'x64'),
     'https://github.com/a/app.exe',
   );
   assert.equal(
-    selectDownloadUrl([], 'darwin', 'https://github.com/releases/latest'),
+    selectDownloadUrl(assets.slice(0, 1), 'darwin', 'https://github.com/releases/latest', 'arm64'),
+    'https://github.com/releases/latest',
+  );
+  assert.equal(
+    selectDownloadUrl(assets, 'darwin', 'https://github.com/releases/latest', 'arm64', '21'),
+    'https://github.com/releases/latest',
+  );
+  assert.equal(
+    selectDownloadUrl([], 'darwin', 'https://github.com/releases/latest', 'arm64'),
     'https://github.com/releases/latest',
   );
 });
@@ -144,6 +161,10 @@ test('only extracts clean list items from user-facing highlights', async () => {
         '- Organize seus **faders** com mais facilidade.',
         '- Encontre seus controles na mesma ordem.',
         '1. Veja [melhorias no palco](https://github.com/example).',
+        '- Ajuste do cache e testes de regressão.',
+        '- Refatoração de código e migrations.',
+        '- Ajustes de RLS, CI/CD e build.',
+        '- Faders #1 mais fáceis.',
         '### Correções & Arquitetura',
         '- Detalhe técnico que não deve aparecer.',
         '**Full Changelog**: https://github.com/example',
@@ -152,7 +173,7 @@ test('only extracts clean list items from user-facing highlights', async () => {
   }).checkForUpdate();
   assert.equal(
     friendly.releaseNotes,
-    'Organize seus faders com mais facilidade.\nEncontre seus controles na mesma ordem.\nVeja melhorias no palco.',
+    'Organize seus faders com mais facilidade.\nEncontre seus controles na mesma ordem.\nVeja melhorias no palco.\nFaders 1 mais fáceis.',
   );
   const technical = await makeChecker({
     release: {
@@ -194,7 +215,7 @@ test('aggregates unique highlights from every pending stable release across page
         body: '### Destaques para você\n- Toque com facilidade.\n- Veja [seus controles](https://github.com/example).\n### Correções & Arquitetura\n- Interno',
         html_url: 'https://github.com/Paylo4002ansatsu/FaderDeck/releases/tag/v1.0.10',
         assets: [
-          { name: 'FaderDeck.dmg', browser_download_url: 'https://github.com/a/latest.dmg' },
+          { name: 'FaderDeck-Mac.dmg', browser_download_url: 'https://github.com/a/latest.dmg' },
         ],
       },
       { tag_name: 'v1.0.8', body: '### Correções & Arquitetura\n- Bastidores' },

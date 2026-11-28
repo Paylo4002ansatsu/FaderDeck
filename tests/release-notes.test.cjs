@@ -39,7 +39,10 @@ test('selects only the section for the exact tagged version', () => {
 });
 
 test('prepares new releases and preserves existing release notes without duplication', async () => {
-  const section = versionSection(changelog, '1.0.7');
+  const section = versionSection(changelog, '1.0.7').replace(
+    '### Correções & Arquitetura\n- Técnico',
+    '<details>\n<summary>Notas técnicas internas</summary>\n\n### Correções & Arquitetura\n- Técnico\n\n</details>',
+  );
   const created = await prepare('1.0.7', async (url, options) => {
     assert.equal(url, 'https://api.example.test/repos/owner/repo/releases/tags/1.0.7');
     assert.equal(options.headers.Authorization, 'Bearer test-token');

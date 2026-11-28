@@ -53,6 +53,7 @@ test('build configuration requires public Supabase credentials and rejects secre
 
 test('Electron and standalone bridge packages include extracted server modules', () => {
   assert.ok(packageJson.build.files.includes('bridge/**/*'));
+  assert.ok(packageJson.build.files.includes('update-preload.cjs'));
   for (const moduleName of [
     'midi-manager.cjs',
     'auth.cjs',

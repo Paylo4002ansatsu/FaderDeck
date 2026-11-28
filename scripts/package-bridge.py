@@ -14,6 +14,7 @@ REQUIRED_FILES = (
     ROOT / "server-utils.cjs",
     ROOT / "bridge" / "midi-manager.cjs",
     ROOT / "bridge" / "auth.cjs",
+    ROOT / "bridge" / "rate-limiter.cjs",
     ROOT / "bridge" / "websocket-handler.cjs",
     ROOT / "bridge" / "layout-persistence.cjs",
     ROOT / "bridge" / "websocket-gateway.cjs",
@@ -22,6 +23,7 @@ REQUIRED_FILES = (
     ROOT / "bridge" / "network-addresses.cjs",
     ROOT / "bridge" / "supabase-client.cjs",
     ROOT / "bridge" / "secure-storage.cjs",
+    ROOT / "bridge" / "session-vault.cjs",
     ROOT / "bridge" / "entitlement-service.cjs",
     ROOT / "bridge" / "machine-id.cjs",
     ROOT / "bridge" / "update-checker.cjs",
@@ -59,10 +61,10 @@ def build_archive() -> None:
             add_file(archive, ROOT / "server.cjs", "server.cjs")
             add_file(archive, ROOT / "server-utils.cjs", "server-utils.cjs")
             for module_name in (
-                "midi-manager.cjs", "auth.cjs", "websocket-handler.cjs", "layout-persistence.cjs",
+                "midi-manager.cjs", "auth.cjs", "rate-limiter.cjs", "websocket-handler.cjs", "layout-persistence.cjs",
                 "websocket-gateway.cjs", "http-router.cjs", "token-store.cjs", "network-addresses.cjs",
                 "supabase-client.cjs", "entitlement-service.cjs",
-                "secure-storage.cjs",
+                "secure-storage.cjs", "session-vault.cjs",
                 "machine-id.cjs", "update-checker.cjs",
                 "control-state.cjs",
             ):
@@ -95,11 +97,11 @@ def build_archive() -> None:
                 "client/guia-midi-windows.html", "client/guia-midi-windows.css",
                 "client/guia-assets/loopmidi-window.png",
                 "client/guia-assets/ableton-midi-ports.png", "client/guia-assets/fl-studio-midi-input.png",
-                "server.cjs", "server-utils.cjs", "bridge/midi-manager.cjs", "bridge/auth.cjs",
+                "server.cjs", "server-utils.cjs", "bridge/midi-manager.cjs", "bridge/auth.cjs", "bridge/rate-limiter.cjs",
                 "bridge/websocket-handler.cjs", "bridge/layout-persistence.cjs", "bridge/websocket-gateway.cjs",
                 "bridge/http-router.cjs", "bridge/token-store.cjs", "bridge/network-addresses.cjs",
                 "bridge/supabase-client.cjs", "bridge/entitlement-service.cjs", "bridge/machine-id.cjs",
-                "bridge/secure-storage.cjs",
+                "bridge/secure-storage.cjs", "bridge/session-vault.cjs",
                 "bridge/update-checker.cjs", "client/update-modal.js", "client/update-modal.css",
                 "bridge/control-state.cjs", "client/connection-indicator.js", "client/connection-indicator.css",
                 "package.json", "package-lock.json", "README.md",

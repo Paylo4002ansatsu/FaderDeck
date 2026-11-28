@@ -242,6 +242,7 @@ test('server does not listen on import, retries an occupied port, and survives m
 
   const port = bridge.getPort();
   const lanPort = bridge.getLanPort();
+  const tokenHeaders = () => ({ 'X-FaderDeck-Token': bridge.getToken() });
   assert.equal(bridge.server.address().address, '127.0.0.1');
   assert.equal(bridge.lanServer.address().address, '0.0.0.0');
   assert.ok(
@@ -252,13 +253,21 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.equal(malformed.status, 400);
   assert.match(malformed.body, /Requisição inválida/);
 
-  const healthy = await request(port, '/api/status');
+  const healthy = await request(port, '/api/status', undefined, 'GET', tokenHeaders());
   assert.equal(healthy.status, 200);
-  const update = JSON.parse((await request(port, '/api/app/update-status')).body);
+  const update = JSON.parse(
+    (await request(port, '/api/app/update-status', undefined, 'GET', tokenHeaders())).body,
+  );
   assert.equal(update.currentVersion, '4.5.6');
   assert.equal(update.latestVersion, '4.5.7');
   assert.equal(update.releaseNotes, 'Uma novidade');
-  const accountStatus = await request(port, '/api/account/status');
+  const accountStatus = await request(
+    port,
+    '/api/account/status',
+    undefined,
+    'GET',
+    tokenHeaders(),
+  );
   assert.equal(accountStatus.status, 200);
   assert.equal(
     JSON.parse(accountStatus.body).supabase_configured,
@@ -269,6 +278,7 @@ test('server does not listen on import, retries an occupied port, and survives m
     '/api/ports/select',
     JSON.stringify({ token: bridge.getToken(), outputIndex: 0, inputIndex: -1 }),
     'POST',
+    tokenHeaders(),
   );
   assert.equal(blockedMidiSelection.status, 403);
   assert.equal(JSON.parse(blockedMidiSelection.body).code, 'ENTITLEMENT_REQUIRED');
@@ -277,7 +287,7 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.equal(
     (await request(port, '/api/auth', undefined, 'GET', { Origin: 'https://attacker.example' }))
       .status,
-    401,
+    403,
   );
   assert.equal(
     (await request(port, '/api/auth', undefined, 'GET', { Origin: localOrigin })).status,
@@ -289,11 +299,16 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.equal(
     (await request(port, '/api/auth', undefined, 'POST', { Origin: 'https://attacker.example' }))
       .status,
-    401,
+    403,
   );
   assert.equal((await request(port, '/api/layout')).status, 401);
   assert.equal(
-    (await request(port, '/api/layout', undefined, 'GET', { Origin: localOrigin })).status,
+    (
+      await request(port, '/api/layout', undefined, 'GET', {
+        Origin: localOrigin,
+        ...tokenHeaders(),
+      })
+    ).status,
     200,
   );
   const invalidLayout = await request(
@@ -301,31 +316,37 @@ test('server does not listen on import, retries an occupied port, and survives m
     '/api/layout',
     JSON.stringify({ layout: { version: 1, pages: [] } }),
     'PUT',
-    { Origin: localOrigin },
+    { Origin: localOrigin, ...tokenHeaders() },
   );
   assert.equal(invalidLayout.status, 400);
   const traversal = await request(port, '/%2e%2e/server.cjs');
   assert.equal(traversal.status, 404);
   assert.equal(JSON.parse(healthy.body).remoteClients, 0);
 
-  const invalidJson = await request(port, '/api/layout', '{', 'PUT', { Origin: localOrigin });
+  const invalidJson = await request(port, '/api/layout', '{', 'PUT', {
+    Origin: localOrigin,
+    ...tokenHeaders(),
+  });
   assert.equal(invalidJson.status, 400);
   assert.match(invalidJson.body, /JSON inválido/);
 
   const oversized = await request(port, '/api/layout', 'x'.repeat(16 * 1024 + 1), 'PUT', {
     Origin: localOrigin,
+    ...tokenHeaders(),
   });
   assert.equal(oversized.status, 413);
   assert.match(oversized.body, /limite de 16 KB/);
 
   const missingOrigin = await request(port, '/api/token/regenerate', undefined, 'POST', {
     'X-FaderDeck-Admin': 'rotate-token',
+    ...tokenHeaders(),
   });
   assert.equal(missingOrigin.status, 403);
 
   const authorizedRotation = await request(port, '/api/token/regenerate', undefined, 'POST', {
     Origin: `http://127.0.0.1:${port}`,
     'X-FaderDeck-Admin': 'rotate-token',
+    ...tokenHeaders(),
   });
   assert.equal(authorizedRotation.status, 200);
   assert.ok(
@@ -370,9 +391,16 @@ test('server does not listen on import, retries an occupied port, and survives m
 
   const pairing = await request(port, '/api/pairing', undefined, 'GET', {
     Origin: localOrigin,
+    ...tokenHeaders(),
   });
   assert.equal(pairing.status, 200);
-  const pairingWithoutOrigin = await request(port, '/api/pairing');
+  const pairingWithoutOrigin = await request(
+    port,
+    '/api/pairing',
+    undefined,
+    'GET',
+    tokenHeaders(),
+  );
   assert.equal(pairingWithoutOrigin.status, 200);
   const pairingData = JSON.parse(pairing.body);
   const pairingUrl = new URL(pairingData.url);
@@ -427,18 +455,29 @@ test('server does not listen on import, retries an occupied port, and survives m
       socket.once('open', () => resolve(socket));
       socket.once('error', reject);
     });
+  assert.equal(
+    (await request(lanPort, `/api/auth?token=${encodeURIComponent(bridge.getToken())}`)).status,
+    200,
+  );
   assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${port}/ws`), 401);
   assert.equal(
     await rejectedWebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: localOrigin } }),
     401,
   );
   assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws`), 401);
+  assert.equal(
+    (await request(lanPort, `/api/auth?token=${encodeURIComponent(bridge.getToken())}`)).status,
+    200,
+  );
   assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws?token=invalid`), 401);
   assert.equal(
-    await rejectedWebSocket(`ws://127.0.0.1:${port}/ws`, {
-      headers: { Origin: 'https://attacker.example' },
-    }),
-    401,
+    await rejectedWebSocket(
+      `ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(bridge.getToken())}`,
+      {
+        headers: { Origin: 'https://attacker.example' },
+      },
+    ),
+    403,
   );
   assert.equal(
     await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws`, {
@@ -530,6 +569,7 @@ test('server does not listen on import, retries an occupied port, and survives m
   const rotateWhileConnected = await request(port, '/api/token/regenerate', undefined, 'POST', {
     Origin: `http://127.0.0.1:${port}`,
     'X-FaderDeck-Admin': 'rotate-token',
+    ...tokenHeaders(),
   });
   assert.equal(rotateWhileConnected.status, 200);
   assert.ok(bridge.getToken() !== oldToken, 'token rotation must issue a new credential');
@@ -543,4 +583,43 @@ test('server does not listen on import, retries an occupied port, and survives m
       bridge.getToken(),
     'rotated credential must persist',
   );
+  const validToken = encodeURIComponent(bridge.getToken());
+  assert.equal((await request(lanPort, `/api/auth?token=${validToken}`)).status, 200);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await request(lanPort, '/api/auth?token=invalid')).status, 401);
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws?token=invalid`), 401);
+  }
+  assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws?token=invalid`), 429);
+  const blockedPairing = await request(lanPort, `/api/auth?token=${validToken}`);
+  assert.equal(blockedPairing.status, 429);
+  assert.equal(blockedPairing.headers['retry-after'], '900');
+  assert.match(JSON.parse(blockedPairing.body).error, /15 minuto/);
+  assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${lanPort}/ws?token=${validToken}`), 429);
+
+  const supabase = require('../bridge/supabase-client.cjs');
+  const previousConfigured = supabase.isSupabaseConfigured;
+  const previousSignIn = supabase.signInWithEmailAndPassword;
+  t.after(() => {
+    supabase.isSupabaseConfigured = previousConfigured;
+    supabase.signInWithEmailAndPassword = previousSignIn;
+  });
+  supabase.isSupabaseConfigured = () => true;
+  supabase.signInWithEmailAndPassword = async () => {
+    throw Object.assign(new Error('invalid credentials'), { status: 400 });
+  };
+  const login = () =>
+    request(
+      port,
+      '/api/account/login',
+      JSON.stringify({ email: 'user@example.invalid', password: 'invalid' }),
+      'POST',
+      { Origin: localOrigin, ...tokenHeaders() },
+    );
+  for (let attempt = 0; attempt < 4; attempt++) assert.equal((await login()).status, 401);
+  const blockedLogin = await login();
+  assert.equal(blockedLogin.status, 429);
+  assert.equal(blockedLogin.headers['retry-after'], '60');
+  assert.match(JSON.parse(blockedLogin.body).error, /1 minuto/);
 });

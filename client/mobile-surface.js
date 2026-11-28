@@ -54,8 +54,13 @@
 
     function render() {
       const connected = window.__fdBridgeStatus === 'connected';
+      const blockedFor = Math.ceil(((window.__fdPairingBlockUntil || 0) - Date.now()) / 60000);
       status.classList.toggle('connected', connected);
-      status.textContent = connected ? 'Conectado' : 'Reconectando...';
+      status.textContent = connected
+        ? 'Conectado'
+        : blockedFor > 0
+          ? `Aguarde ${blockedFor} min para conectar`
+          : 'Reconectando...';
       const inStage = Boolean(document.querySelector('.app-shell.stage-mode'));
       if (!stageIcon.firstChild) {
         const originalIcon = document.querySelector('.topbar .stage-toggle svg');

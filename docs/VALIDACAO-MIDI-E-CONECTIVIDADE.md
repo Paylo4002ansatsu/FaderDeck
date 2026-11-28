@@ -8,6 +8,8 @@ Este roteiro diferencia **testes automatizados com drivers simulados** de **test
 
 A medida de ping da CI representa somente round-trip de um processo cliente-servidor no mesmo computador. Não é benchmark de rede Wi-Fi, iPhone, latência MIDI física nem critério para uso ao vivo. Os testes de portas virtuais macOS são simulações; não criam IAC nem conversam com hardware.
 
+As rotas de controle exigem o token da ponte; a interface local obtém esse token pela própria origem e o celular o recebe pelo QR. Origem e host devem corresponder ao endereço da ponte: não use uma página hospedada em outro endereço para acessá-la. Após cinco falhas de login em um minuto, o IP aguarda um minuto; no pareamento, cinco falhas em cinco minutos bloqueiam o IP por 15 minutos. Esses bloqueios ficam somente na memória da ponte, são perdidos ao reiniciá-la e não limitam chamadas diretas ao Supabase Auth.
+
 ## Ensaio físico em macOS
 
 1. Instale e abra o FaderDeck. Confirme que o aplicativo inicia a ponte e que a porta virtual **FaderDeck** aparece na DAW ou em um monitor MIDI.

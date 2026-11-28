@@ -43,7 +43,7 @@ Para espelhar mudanças da DAW, configure também a entrada MIDI no FaderDeck e 
 
 No celular ou tablet, use a Grade para tocar faders e pads e o Palco para exibir somente os faders. A edição e as configurações ficam no computador; a opção de tela cheia depende do suporte do navegador.
 
-> **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet; o acesso offline depende de uma licença ou avaliação válida em cache e tem tolerância de até 72 horas.
+> **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet. Após validação online, o acesso offline dura até 24 horas no teste e 15 dias na licença, respeitando a expiração do acesso.
 
 ## Desenvolvimento
 
@@ -55,4 +55,4 @@ npm start
 npm run check
 ```
 
-Para a recuperação de senha, configure o template de e-mail do Supabase para incluir `{{ .Token }}`. As notas amigáveis do modal de atualização ficam em `### Destaques para você` no [CHANGELOG.md](CHANGELOG.md).
+Para a recuperação de senha, configure o template de e-mail do Supabase para incluir `{{ .Token }}`. As notas do modal de atualização ficam em `### Destaques para você` no [CHANGELOG.md](CHANGELOG.md). O aplicativo baixa o instalador oficial e o abre: no macOS, arraste o FaderDeck para Aplicativos e substitua a versão anterior; no Windows, siga o instalador.

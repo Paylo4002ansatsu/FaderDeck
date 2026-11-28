@@ -11,9 +11,11 @@ const { createTokenStore } = require('./bridge/token-store.cjs');
 const { networkAddresses, networkAddress } = require('./bridge/network-addresses.cjs');
 const { createEntitlementService } = require('./bridge/entitlement-service.cjs');
 const { createSecureStorage } = require('./bridge/secure-storage.cjs');
+const { createSessionVault } = require('./bridge/session-vault.cjs');
 const supabaseClient = require('./bridge/supabase-client.cjs');
 const { createUpdateChecker } = require('./bridge/update-checker.cjs');
 const { updatesFromMidi } = require('./bridge/control-state.cjs');
+const { createAttemptLimiter, createLoginAttemptLimiter } = require('./bridge/rate-limiter.cjs');
 
 const configuredPort = Number(process.env.FADER_BRIDGE_PORT);
 const BASE_PORT =
@@ -48,18 +50,30 @@ let shutdownPromise = null;
 let entitlementRefreshTimer = null;
 let secureStorage;
 if (process.versions.electron) {
+  const safeStorage = require('electron').safeStorage;
   try {
-    secureStorage = createSecureStorage(DATA_DIR, require('electron').safeStorage);
+    secureStorage = createSessionVault(createSecureStorage(DATA_DIR, safeStorage));
     supabaseClient.configureAuthStorage(secureStorage);
   } catch (error) {
+    if (
+      safeStorage.isEncryptionAvailable() ||
+      (!process.env.CI && process.env.FADERDECK_HEADLESS !== '1')
+    )
+      throw error;
     console.warn(
       'Armazenamento seguro indisponível; acesso offline após reiniciar desativado:',
       error.message,
     );
   }
 }
-const entitlementService = createEntitlementService({ storage: secureStorage });
+const entitlementService = createEntitlementService({
+  storage: secureStorage,
+  shouldPersistSession: supabaseClient.shouldPersistSession,
+  refreshSession: supabaseClient.refreshCurrentSession,
+});
 let updateChecker = createUpdateChecker();
+const loginLimiter = createLoginAttemptLimiter();
+const pairingLimiter = createAttemptLimiter();
 
 function initialize() {
   if (initialized) return;
@@ -124,6 +138,7 @@ function initialize() {
       hasOutput: () => midiManager.hasOutput(),
     },
     entitlementService,
+    pairingLimiter,
   });
   initialized = true;
 }
@@ -192,6 +207,8 @@ const httpHandler = createHttpHandler({
   broadcast,
   entitlementService,
   supabaseClient,
+  loginLimiter,
+  pairingLimiter,
   updateChecker: { checkForUpdate: () => updateChecker.checkForUpdate() },
 });
 const server = http.createServer(httpHandler);
@@ -268,11 +285,13 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
     throw error;
   }
 
-  entitlementRefreshTimer = setInterval(() => {
+  const refreshEntitlement = () => {
     entitlementService.getEntitlement().catch(() => {
       console.error('Não foi possível revalidar a licença.');
     });
-  }, 30 * 1000);
+  };
+  refreshEntitlement();
+  entitlementRefreshTimer = setInterval(refreshEntitlement, 30 * 1000);
   entitlementRefreshTimer.unref();
   console.log(`FaderDeck · ponte local ativa na porta ${PORT}; HTTP LAN na ${LAN_PORT}.`);
   if (require.main === module) {
@@ -345,4 +364,5 @@ module.exports = {
   networkAddresses,
   mobileUrl,
   hasMidi: () => Boolean(midiManager?.hasOutput()),
+  getUpdateStatus: () => updateChecker.checkForUpdate(),
 };

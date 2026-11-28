@@ -37,7 +37,7 @@ function translateAccountError(message, mode) {
 }
 
 async function requestJson(url, options) {
-  const response = await fetch(url, { cache: 'no-store', ...options });
+  const response = await window.faderDeckApiFetch(url, { cache: 'no-store', ...options });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
   return data;
@@ -184,7 +184,8 @@ function renderAccountStatus(status) {
     setAccountMode(accountMode);
     accountStateElement.textContent = 'Não autenticado';
     accountStateElement.dataset.state = 'unknown';
-    gateMessage.hidden = true;
+    gateMessage.textContent = entitlement.message || '';
+    gateMessage.hidden = !entitlement.message;
   } else {
     accountTitleElement.textContent = 'Sua conta FaderDeck';
     accountDescriptionElement.textContent =
@@ -620,7 +621,6 @@ document.querySelector('#save').addEventListener('click', async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        token,
         outputIndex: Number(document.querySelector('#output').value),
         inputIndex: Number(document.querySelector('#input').value),
       }),

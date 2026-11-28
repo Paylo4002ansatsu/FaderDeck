@@ -40,6 +40,7 @@ test('desktop update modal only shows explicit friendly notes and permits contin
   await page.setContent(
     '<!doctype html><html><head></head><body><main>Faders</main></body></html>',
   );
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.evaluate(() => {
     window.__fdGetAccountStatus = async () => ({
       session: { authenticated: true },
@@ -85,6 +86,7 @@ test('desktop update modal renders highlights from all pending releases', async 
   await page.route('**/api/app/update-status', (route) => route.fulfill({ json: status }));
   await page.goto('/');
   await page.setContent('<!doctype html><html><body><main>Faders</main></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.evaluate(() => {
     window.__fdGetAccountStatus = async () => ({
       session: { authenticated: true },
@@ -104,4 +106,110 @@ test('desktop update modal renders highlights from all pending releases', async 
   await expect(dialog).not.toContainText('Arquitetura');
   await expect(dialog).not.toContainText('Full Changelog');
   await expect(dialog.locator('.fd-update-summary a')).toHaveCount(0);
+});
+
+test('download progress, completion and reopening stay in the desktop modal', async ({ page }) => {
+  await page.route('**/api/app/update-status', (route) =>
+    route.fulfill({
+      json: {
+        updateAvailable: true,
+        latestVersion: '1.0.10',
+        currentVersion: '1.0.9',
+        releaseUrl: 'https://github.com/Paylo4002ansatsu/FaderDeck/releases/latest',
+        releaseNotes:
+          '## 1.0.10\n### Destaques para você\n- **Faders** mais largos.\n- Cache do cliente e testes de regressão.\n### Correções & Arquitetura\n- Migrations.',
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.evaluate(() => {
+    window.faderDeckApiFetch = window.fetch.bind(window);
+    window.__fdGetAccountStatus = async () => ({
+      session: { authenticated: true },
+      entitlement: { allowed: true },
+    });
+    window.testUpdateState = { phase: 'idle' };
+    window.testOpenCount = 0;
+    window.faderDeckUpdate = {
+      start: async () => {
+        window.testUpdateState = {
+          phase: 'downloading',
+          platform: 'darwin',
+          percent: 50,
+          received: 1024,
+          total: 2048,
+          bytesPerSecond: 1024,
+        };
+        return window.testUpdateState;
+      },
+      status: async () => window.testUpdateState,
+      open: async () => {
+        window.testOpenCount += 1;
+      },
+    };
+  });
+  await page.addScriptTag({ path: path.resolve(__dirname, '../../client/update-modal.js') });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.fd-update-summary li')).toHaveText(['Faders mais largos.']);
+  await expect(dialog).not.toContainText(/#|cache|regressão|migrations/i);
+  await dialog.getByRole('button', { name: 'Atualizar agora' }).click();
+  await expect(dialog.getByText('Baixando atualização: 50%')).toBeVisible();
+  await expect(dialog.getByText('1.0 KB de 2.0 KB · 1.0 KB/s')).toBeVisible();
+  await expect(dialog.locator('progress')).toHaveAttribute('value', '50');
+  await page.evaluate(() => {
+    window.testUpdateState = { phase: 'complete', platform: 'darwin', percent: 100 };
+  });
+  await expect(dialog.locator('progress')).toHaveAttribute('value', '100');
+  await expect(dialog.getByText(/arraste o ícone do FaderDeck/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Reabrir DMG' }).click();
+  expect(await page.evaluate(() => window.testOpenCount)).toBe(1);
+});
+
+test('download failure offers retry and the release page', async ({ page }) => {
+  await page.route('**/api/app/update-status', (route) =>
+    route.fulfill({
+      json: {
+        updateAvailable: true,
+        latestVersion: '1.0.10',
+        currentVersion: '1.0.9',
+        releaseUrl: 'https://github.com/Paylo4002ansatsu/FaderDeck/releases/latest',
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.evaluate(() => {
+    window.faderDeckApiFetch = window.fetch.bind(window);
+    window.__fdGetAccountStatus = async () => ({
+      session: { authenticated: true },
+      entitlement: { allowed: true },
+    });
+    window.testUpdateState = { phase: 'idle' };
+    window.testAttempts = 0;
+    window.faderDeckUpdate = {
+      start: async () => {
+        window.testAttempts += 1;
+        window.testUpdateState =
+          window.testAttempts === 1
+            ? { phase: 'error', error: 'Conexão interrompida.' }
+            : { phase: 'complete', platform: 'win32', percent: 100 };
+        return window.testUpdateState;
+      },
+      status: async () => window.testUpdateState,
+      open: async () => {},
+    };
+  });
+  await page.addScriptTag({ path: path.resolve(__dirname, '../../client/update-modal.js') });
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Atualizar agora' }).click();
+  await expect(dialog.getByText('Conexão interrompida.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: /página de download/ })).toHaveAttribute(
+    'href',
+    'https://github.com/Paylo4002ansatsu/FaderDeck/releases/latest',
+  );
+  await dialog.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(dialog.getByText(/Confirme o instalador e encerre a versão atual/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Reabrir instalador' })).toBeVisible();
 });

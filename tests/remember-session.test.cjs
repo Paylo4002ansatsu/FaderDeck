@@ -6,6 +6,7 @@ const {
   configureAuthStorage,
   getSupabaseClient,
   signInWithEmailAndPassword,
+  signOut,
 } = require('../bridge/supabase-client.cjs');
 
 test('remember choice controls whether the auth session is saved to secure storage', async () => {
@@ -16,6 +17,7 @@ test('remember choice controls whether the auth session is saved to secure stora
     getItem: async (key) => saved.get(key) ?? null,
     setItem: async (key, value) => saved.set(key, value),
     removeItem: async (key) => saved.delete(key),
+    clear: async () => saved.clear(),
   });
   const auth = getSupabaseClient().auth;
   await auth.initializePromise;
@@ -27,4 +29,7 @@ test('remember choice controls whether the auth session is saved to secure stora
   await signInWithEmailAndPassword('user@example.invalid', 'password', true);
   await auth.storage.setItem(auth.storageKey, 'remembered-session');
   assert.equal(saved.get(auth.storageKey), 'remembered-session');
+  auth.signOut = async () => ({ error: new Error('offline') });
+  await assert.rejects(signOut(), /offline/);
+  assert.equal(saved.size, 0);
 });

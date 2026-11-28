@@ -1,5 +1,23 @@
 # Histórico de versões
 
+Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
+**Correções & Arquitetura** registra detalhes técnicos para manutenção.
+
+## 1.0.10
+
+### Destaques para você
+
+- Baixe atualizações no próprio FaderDeck e acompanhe o progresso.
+- Continue usando sua licença offline por mais tempo após a verificação online.
+- Conte com uma sessão protegida e melhorias de segurança no acesso.
+
+### Correções & Arquitetura
+
+- Cofre de sessão criptografado e verificação de validade offline.
+- Proteção das rotas locais, pareamento e tentativas de login.
+- Políticas de acesso de licenças e testes reforçadas no Supabase.
+- Seleção de instaladores por plataforma, verificação de integridade e testes de atualização.
+
 ## 1.0.9
 
 ### Destaques para você

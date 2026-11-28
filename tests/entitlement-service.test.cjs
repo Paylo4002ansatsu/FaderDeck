@@ -21,6 +21,7 @@ function validEntitlement(overrides = {}) {
     expires_at: new Date(Date.parse(serverTime) + 7 * DAY_IN_MILLISECONDS).toISOString(),
     server_time: serverTime,
     offline_grace_until: new Date(Date.parse(serverTime) + DAY_IN_MILLISECONDS).toISOString(),
+    plan_code: 'solo_30',
     ...overrides,
   };
 }
@@ -64,6 +65,7 @@ test('accepts a valid server entitlement and sends the local device hash', async
   assert.equal(entitlement.kind, 'license');
   assert.equal(requestBody.device_hash, 'stable-device-hash');
   assert.equal(requestBody.device_label, 'Test computer');
+  assert.equal(requestBody.offline_grace_hours, 360);
 });
 
 test('allows offline use within the grace window and denies it after the window', async () => {
@@ -118,7 +120,7 @@ test('does not use offline grace when the server rejects validation', async () =
   assert.equal((await service.getEntitlement()).allowed, true);
   serverRejects = true;
   assert.equal((await service.getEntitlement()).allowed, false);
-  assert.equal(service.getCachedEntitlement().allowed, false);
+  assert.equal((await service.getCachedEntitlement()).allowed, false);
 });
 
 test('preserves a device limit response for the account interface', async () => {
@@ -143,7 +145,7 @@ test('preserves a device limit response for the account interface', async () => 
   assert.equal(entitlement.code, 'DEVICE_LIMIT_REACHED');
   assert.equal(entitlement.plan_code, 'solo_30');
   assert.deepEqual(entitlement.devices, devices);
-  assert.equal(service.getCachedEntitlement().allowed, false);
+  assert.equal((await service.getCachedEntitlement()).allowed, false);
 });
 
 test('accepts a 72-hour grace period and expires it at the exact limit', async () => {
@@ -157,7 +159,7 @@ test('accepts a 72-hour grace period and expires it at the exact limit', async (
         error.name = 'FunctionsFetchError';
         throw error;
       }
-      const entitlement = validEntitlement();
+      const entitlement = validEntitlement({ kind: 'license' });
       entitlement.offline_grace_until = new Date(
         Date.parse(entitlement.server_time) + 3 * DAY_IN_MILLISECONDS,
       ).toISOString();
@@ -175,10 +177,10 @@ test('accepts a 72-hour grace period and expires it at the exact limit', async (
   assert.equal((await service.getEntitlement()).allowed, false);
 });
 
-test('rejects a server grace period longer than 72 hours', async () => {
-  const entitlement = validEntitlement();
+test('rejects a license grace period longer than 15 days', async () => {
+  const entitlement = validEntitlement({ kind: 'license' });
   entitlement.offline_grace_until = new Date(
-    Date.parse(entitlement.server_time) + 3 * DAY_IN_MILLISECONDS + 1,
+    Date.parse(entitlement.server_time) + 15 * DAY_IN_MILLISECONDS + 1,
   ).toISOString();
   const service = createEntitlementService({
     getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
@@ -205,7 +207,7 @@ test('does not restore access if validation finishes after the cache is cleared'
   service.clearCache();
   finishValidation(validEntitlement());
   assert.equal((await validation).allowed, false);
-  assert.equal(service.getCachedEntitlement().allowed, false);
+  assert.equal((await service.getCachedEntitlement()).allowed, false);
 });
 
 test('denies offline use after the entitlement expires even if grace remains', async () => {
@@ -315,9 +317,9 @@ test('offline cache rejects a different computer, clock rollback and expired gra
   machine = 'b'.repeat(64);
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
   machine = 'a'.repeat(64);
-  wallTime -= 1;
+  wallTime -= 60001;
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
-  wallTime += DAY_IN_MILLISECONDS + 1;
+  wallTime += DAY_IN_MILLISECONDS + 60002;
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
 });
 
@@ -390,6 +392,165 @@ test('persisted offline grace expires at 72 hours after restart', async () => {
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
   wallTime += 1;
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+});
+
+for (const plan of ['solo_30', 'multi_50']) {
+  test(`${plan} remains available offline for 15 days, but not at the deadline`, async () => {
+    let now = Date.parse('2026-11-26T12:00:00.000Z');
+    let offline = false;
+    const saved = new Map();
+    const storage = {
+      getItem: async (key) => saved.get(key) ?? null,
+      setItem: async (key, value) => saved.set(key, value),
+      removeItem: async (key) => saved.delete(key),
+    };
+    const options = {
+      storage,
+      wallNow: () => now,
+      monotonicNow: () => 1000,
+      getDeviceHash: () => 'a'.repeat(64),
+      getMachineName: () => 'Computer',
+      getSession: async () => {
+        if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+        return { access_token: 'token', user: { id: 'user', email: 'user@example.invalid' } };
+      },
+      validateLicense: async () =>
+        validEntitlement({
+          kind: 'license',
+          plan_code: plan,
+          expires_at: null,
+          offline_grace_until: new Date(now + 15 * DAY_IN_MILLISECONDS).toISOString(),
+        }),
+    };
+    assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+    const snapshot = JSON.parse([...saved.values()][0]);
+    assert.equal(snapshot.licenseStatus, plan === 'solo_30' ? 'solo' : 'multi');
+    assert.equal(snapshot.machineId, 'a'.repeat(64));
+    assert.equal(Date.parse(snapshot.sessionValidUntil) - now, 15 * DAY_IN_MILLISECONDS);
+    offline = true;
+    now += 15 * DAY_IN_MILLISECONDS - 1;
+    assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+    now += 1;
+    const denied = await createEntitlementService(options).getEntitlement();
+    assert.equal(denied.allowed, false);
+  });
+}
+
+test('trial permits at most 24 hours offline and never beyond trial expiry', async () => {
+  const start = Date.parse('2026-11-26T12:00:00.000Z');
+  let now = start;
+  let offline = false;
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  const options = {
+    storage,
+    wallNow: () => now,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getMachineName: () => 'Computer',
+    getSession: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return { access_token: 'token', user: { id: 'user' } };
+    },
+    validateLicense: async () =>
+      validEntitlement({
+        server_time: new Date(now).toISOString(),
+        expires_at: new Date(start + 7 * DAY_IN_MILLISECONDS).toISOString(),
+        offline_grace_until: new Date(now + DAY_IN_MILLISECONDS).toISOString(),
+      }),
+  };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  const initialSnapshot = JSON.parse([...saved.values()][0]);
+  assert.equal(initialSnapshot.licenseStatus, 'trial');
+  assert.equal(Date.parse(initialSnapshot.trialExpiresAt), start + 7 * DAY_IN_MILLISECONDS);
+  assert.equal(Date.parse(initialSnapshot.sessionValidUntil) - now, DAY_IN_MILLISECONDS);
+  offline = true;
+  now += DAY_IN_MILLISECONDS - 1;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  now += 1;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+
+  offline = false;
+  now = start + 6.5 * DAY_IN_MILLISECONDS;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  offline = true;
+  now = start + 7 * DAY_IN_MILLISECONDS - 1;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  now += 1;
+  const expired = await createEntitlementService(options).getEntitlement();
+  assert.equal(expired.allowed, false);
+  assert.equal(expired.code, 'TRIAL_EXPIRED');
+  assert.equal(JSON.parse([...saved.values()][0]).licenseStatus, 'expired');
+  assert.equal((await createEntitlementService(options).getEntitlement()).code, 'TRIAL_EXPIRED');
+});
+
+test('offline clock rollback beyond one minute invalidates the persisted cache', async () => {
+  let now = Date.parse('2026-11-26T12:00:00.000Z');
+  let offline = false;
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  const options = {
+    storage,
+    wallNow: () => now,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getMachineName: () => 'Computer',
+    getSession: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return { access_token: 'token', user: { id: 'user' } };
+    },
+    validateLicense: async () =>
+      validEntitlement({
+        kind: 'license',
+        expires_at: null,
+        offline_grace_until: new Date(now + 15 * DAY_IN_MILLISECONDS).toISOString(),
+      }),
+  };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  offline = true;
+  now += DAY_IN_MILLISECONDS;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  now -= 60000;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  now -= 1;
+  const result = await createEntitlementService(options).getEntitlement();
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, 'offline_clock_invalid');
+  assert.equal(saved.size, 0);
+});
+
+test('refreshes the saved session on startup and honors the remember choice', async () => {
+  const saved = new Map();
+  let refreshes = 0;
+  const session = { access_token: 'token', user: { id: 'user' } };
+  const service = createEntitlementService({
+    storage: {
+      getItem: async (key) => saved.get(key) ?? null,
+      setItem: async (key, value) => saved.set(key, value),
+      removeItem: async (key) => saved.delete(key),
+    },
+    shouldPersistSession: () => false,
+    getSession: async () => session,
+    refreshSession: async () => {
+      refreshes += 1;
+      return session;
+    },
+    validateLicense: async () => validEntitlement(),
+    getDeviceHash: () => 'a'.repeat(64),
+    monotonicNow: () => 1000,
+  });
+  assert.equal((await service.getEntitlement()).allowed, true);
+  assert.equal((await service.getEntitlement()).allowed, true);
+  assert.equal(refreshes, 1);
+  assert.equal(saved.size, 0);
 });
 
 test('trial and explicit reactivation use the local device identity', async () => {

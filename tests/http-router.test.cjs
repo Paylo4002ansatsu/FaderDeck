@@ -5,8 +5,14 @@ const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 const { createHttpHandler } = require('../bridge/http-router.cjs');
+const { createLoginAttemptLimiter } = require('../bridge/rate-limiter.cjs');
 
-async function createFixture({ entitlementService, supabaseClient, updateChecker } = {}) {
+async function createFixture({
+  entitlementService,
+  supabaseClient,
+  updateChecker,
+  loginLimiter,
+} = {}) {
   let port = 0;
   let selectedPortCalls = 0;
   let layout = { version: 0, pages: [], activePageId: '' };
@@ -39,6 +45,7 @@ async function createFixture({ entitlementService, supabaseClient, updateChecker
       entitlementService,
       supabaseClient,
       updateChecker,
+      loginLimiter,
     }),
   );
   await new Promise((resolve, reject) => {
@@ -56,7 +63,39 @@ async function createFixture({ entitlementService, supabaseClient, updateChecker
   };
 }
 
-function request(fixture, url, body, method = 'GET') {
+test('blocks login after five failures without calling Supabase again until expiry', async (t) => {
+  let time = 1000000;
+  let calls = 0;
+  const loginLimiter = createLoginAttemptLimiter({ now: () => time });
+  const fixture = await createFixture({
+    loginLimiter,
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      async signInWithEmailAndPassword() {
+        calls++;
+        throw Object.assign(new Error('invalid credentials'), { status: 400 });
+      },
+    },
+  });
+  t.after(async () => {
+    loginLimiter.close();
+    await new Promise((resolve) => fixture.server.close(resolve));
+  });
+  const body = { email: 'user@example.invalid', password: 'bad-password' };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    assert.equal((await request(fixture, '/api/account/login', body, 'POST')).status, 401);
+  }
+  const blocked = await request(fixture, '/api/account/login', body, 'POST');
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.body.error, /1 minuto/);
+  assert.equal((await request(fixture, '/api/account/login', body, 'POST')).status, 429);
+  assert.equal(calls, 5);
+  time += 60 * 1000;
+  assert.equal((await request(fixture, '/api/account/login', body, 'POST')).status, 401);
+  assert.equal(calls, 6);
+});
+
+function request(fixture, url, body, method = 'GET', headers = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = http.request(
@@ -67,6 +106,8 @@ function request(fixture, url, body, method = 'GET') {
         method,
         headers: {
           Origin: `http://127.0.0.1:${fixture.port}`,
+          'X-FaderDeck-Token': 'bridge-token',
+          ...headers,
           ...(payload
             ? {
                 'Content-Type': 'application/json',
@@ -90,6 +131,44 @@ function request(fixture, url, body, method = 'GET') {
     outgoing.end(payload);
   });
 }
+
+test('requires a bridge token and rejects foreign origins and host headers', async (t) => {
+  const fixture = await createFixture();
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  assert.equal(
+    (
+      await request(fixture, '/api/account/status', undefined, 'GET', {
+        'X-FaderDeck-Token': '',
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(fixture, '/api/account/status', undefined, 'GET', {
+        'X-FaderDeck-Token': 'wrong',
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(fixture, '/api/account/status', undefined, 'GET', {
+        Origin: 'https://attacker.example',
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await request(fixture, '/api/auth', undefined, 'POST', {
+        Host: `attacker.example:${fixture.port}`,
+        Origin: `http://attacker.example:${fixture.port}`,
+      })
+    ).status,
+    403,
+  );
+});
 
 test('requires a valid entitlement before selecting MIDI ports', async (t) => {
   const fixture = await createFixture({
@@ -118,7 +197,7 @@ test('allows MIDI port selection when the entitlement is valid', async (t) => {
   const response = await request(
     fixture,
     '/api/ports/select',
-    { token: 'bridge-token', outputIndex: 0, inputIndex: -1 },
+    { outputIndex: 0, inputIndex: -1 },
     'POST',
   );
 

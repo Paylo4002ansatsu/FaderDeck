@@ -53,10 +53,39 @@ function hasLocalHostHeader(request, port) {
   }
 }
 
+function hasSameOriginHost(request) {
+  const hostHeader = request.headers.host;
+  if (typeof hostHeader !== 'string' || request.socket.encrypted) return false;
+  try {
+    const hostUrl = new URL(`http://${hostHeader}`);
+    const localAddress = (request.socket.localAddress || '').replace(/^::ffff:/, '');
+    const hostname = hostUrl.hostname.replace(/^\[|\]$/g, '').replace(/^::ffff:/, '');
+    const localHost = isLoopbackHost(hostname) && isLoopbackHost(localAddress);
+    if (
+      hostUrl.username ||
+      hostUrl.password ||
+      hostUrl.pathname !== '/' ||
+      hostUrl.search ||
+      hostUrl.hash ||
+      Number(hostUrl.port || 80) !== request.socket.localPort ||
+      (!localHost && hostname !== localAddress)
+    ) {
+      return false;
+    }
+    return (
+      request.headers.origin === undefined ||
+      new URL(request.headers.origin).origin === hostUrl.origin
+    );
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   safeEqual,
   isLoopbackHost,
   isLoopbackRequest,
   isSameOriginLocalAdminRequest,
   hasLocalHostHeader,
+  hasSameOriginHost,
 };

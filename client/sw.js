@@ -1,4 +1,4 @@
-const CACHE_NAME = 'faderdeck-shell-v13';
+const CACHE_NAME = 'faderdeck-shell-v14';
 const CORE_ASSETS = [
   '/',
   '/assets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff',
@@ -6,7 +6,7 @@ const CORE_ASSETS = [
   '/assets/ibm-plex-mono-latin-500-normal-CB9ihrfo.woff',
   '/assets/ibm-plex-mono-latin-500-normal-DSY6xOcd.woff2',
   '/assets/index-DJXyPAik.css',
-  '/assets/index-RrCrAh5A.js?v=6',
+  '/assets/index-RrCrAh5A.js?v=7',
   '/assets/inter-latin-400-normal-C38fXH4l.woff2',
   '/assets/inter-latin-400-normal-CyCys3Eg.woff',
   '/assets/inter-latin-500-normal-BL9OpVg8.woff',
@@ -20,9 +20,10 @@ const CORE_ASSETS = [
   '/icons/faderdeck-512.png',
   '/icons/faderdeck.svg',
   '/grid-reorder.js',
+  '/api-auth.js',
   '/connection-indicator.js?v=2',
   '/connection-indicator.css',
-  '/mobile-surface.js?v=2',
+  '/mobile-surface.js?v=3',
   '/mobile-surface.css?v=3',
   '/keepalive.mp4',
   '/manifest.webmanifest',

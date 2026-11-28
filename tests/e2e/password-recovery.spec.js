@@ -33,6 +33,7 @@ test('desktop device limit allows removal and activates the new computer', async
   });
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Fazer upgrade (R$ 50)' })).toHaveAttribute(
@@ -81,6 +82,7 @@ test('administration allows removing a device at the plan limit', async ({ page 
   await page.setContent(
     require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
   );
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await page.getByRole('button', { name: 'Remover dispositivo' }).click();
@@ -122,11 +124,13 @@ for (const view of ['desktop', 'administration']) {
     await page.goto('/');
     if (view === 'desktop') {
       await page.setContent('<!doctype html><html><head></head><body></body></html>');
+      await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
       await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
     } else {
       await page.setContent(
         require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
       );
+      await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
       await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
     }
     await page.getByRole('button', { name: 'Reativar este computador' }).click();
@@ -157,6 +161,7 @@ test('desktop overlay completes recovery and supports retry and changing email',
   });
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
 
   await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
@@ -229,6 +234,7 @@ test('administration recovery advances and returns to a usable login form', asyn
   await page.setContent(
     require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
   );
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
   await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
   await page.locator('#account-login-email').fill('person@example.com');

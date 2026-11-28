@@ -1,5 +1,5 @@
 BEGIN;
-SELECT extensions.plan(26);
+SELECT extensions.plan(29);
 
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
@@ -107,6 +107,26 @@ SELECT extensions.ok(
   NOT pg_catalog.has_table_privilege('authenticated', 'public.license_devices', 'INSERT')
   AND NOT pg_catalog.has_table_privilege('authenticated', 'public.device_trials', 'INSERT'),
   'Authenticated clients cannot bypass device and trial registration');
+SELECT extensions.ok(
+  NOT pg_catalog.has_table_privilege('authenticated', 'public.device_trials', 'SELECT'),
+  'Authenticated clients have no direct read access to device trials');
+SELECT extensions.ok(
+  EXISTS (
+    SELECT 1 FROM pg_catalog.pg_policies
+    WHERE schemaname = 'public' AND tablename = 'device_trials'
+      AND policyname = 'device_trials_deny_clients' AND permissive = 'RESTRICTIVE'
+  ),
+  'Device trials have an explicit restrictive client policy');
+GRANT SELECT ON public.device_trials TO authenticated;
+CREATE POLICY test_permissive_read ON public.device_trials
+  FOR SELECT TO authenticated USING (true);
+SET LOCAL ROLE authenticated;
+SELECT extensions.is(
+  (SELECT count(*) FROM public.device_trials),
+  0::bigint, 'Restrictive policy blocks device trial reads even with a permissive policy');
+RESET ROLE;
+DROP POLICY test_permissive_read ON public.device_trials;
+REVOKE SELECT ON public.device_trials FROM authenticated;
 SET LOCAL ROLE service_role;
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000202', repeat('c', 64), 'First')->>'allowed',

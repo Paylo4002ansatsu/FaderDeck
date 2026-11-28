@@ -5,7 +5,11 @@ const path = require('node:path');
 const { versionSection } = require('../bridge/update-checker.cjs');
 
 async function prepareReleaseNotes({ changelog, version, repository, token, apiUrl, fetchImpl }) {
-  const section = versionSection(changelog, version);
+  const rawSection = versionSection(changelog, version);
+  const section = rawSection.replace(
+    /^(### Correções & Arquitetura\s*\n[\s\S]*)$/m,
+    '<details>\n<summary>Notas técnicas internas</summary>\n\n$1\n\n</details>',
+  );
   if (!section) throw new Error(`O CHANGELOG.md não contém a versão ${version}.`);
   const response = await fetchImpl(
     `${apiUrl}/repos/${repository}/releases/tags/${encodeURIComponent(version)}`,

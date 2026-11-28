@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
 const { attachWebSocketHandlers } = require('../bridge/websocket-handler.cjs');
+const { createEntitlementService } = require('../bridge/entitlement-service.cjs');
 
 class FakeSocket extends EventEmitter {
   constructor() {
@@ -24,6 +25,7 @@ function createFixture({
   hasOutput = true,
   entitlementAllowed = true,
   entitlement,
+  entitlementService,
 } = {}) {
   const wss = new EventEmitter();
   let layout = { version: 0, pages: [], activePageId: '' };
@@ -58,7 +60,7 @@ function createFixture({
         midiMessages.push([...bytes]);
       },
     },
-    entitlementService: {
+    entitlementService: entitlementService || {
       getCachedEntitlement: () => entitlement || { allowed: entitlementAllowed },
     },
   });
@@ -82,6 +84,37 @@ function createFixture({
     },
   };
 }
+
+test('blocks real MIDI forwarding when the offline trial expires', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const start = Date.parse('2026-11-26T12:00:00.000Z');
+  let now = start + 6.5 * day;
+  const service = createEntitlementService({
+    wallNow: () => now,
+    monotonicNow: () => now,
+    getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
+    getDeviceHash: () => 'a'.repeat(64),
+    validateLicense: async () => ({
+      allowed: true,
+      kind: 'trial',
+      expires_at: new Date(start + 7 * day).toISOString(),
+      server_time: new Date(now).toISOString(),
+      offline_grace_until: new Date(now + day).toISOString(),
+    }),
+  });
+  assert.equal((await service.getEntitlement()).allowed, true);
+  const fixture = createFixture({ entitlementService: service });
+  const socket = fixture.connect();
+  socket.message({ type: 'midi', data: [0xb0, 7, 64] });
+  await new Promise(setImmediate);
+  assert.equal(fixture.midiMessages.length, 1);
+  now = start + 7 * day;
+  socket.message({ type: 'midi', data: [0xb0, 7, 0] });
+  await new Promise(setImmediate);
+  assert.equal(fixture.midiMessages.length, 1);
+  assert.equal(socket.sent.at(-1).code, 'ENTITLEMENT_REQUIRED');
+  assert.match(socket.sent.at(-1).message, /expirou/);
+});
 
 test('sends ready and current layout on connect; responds to ping and tolerates malformed JSON', () => {
   const fixture = createFixture({ initialized: true });

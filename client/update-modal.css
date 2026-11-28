@@ -48,12 +48,43 @@
 .fd-update-summary {
   max-height: 34vh;
   overflow: auto;
-  margin: 22px 0;
+  margin: 8px 0 0;
   padding-left: 20px;
   color: #c5d0cd;
   font-size: 13px;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+.fd-update-summary-heading {
+  display: block;
+  margin-top: 22px;
+  font-size: 13px;
+}
+.fd-update-progress {
+  margin-top: 22px;
+  color: #edf3f1;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.fd-update-progress p {
+  margin: 0 0 8px;
+}
+.fd-update-progress progress {
+  width: 100%;
+  accent-color: #40ded0;
+}
+.fd-update-progress .fd-update-progress-details {
+  color: #9ba9a5;
+  font-size: 12px;
+}
+.fd-update-fallback {
+  display: inline-block;
+  margin-top: 14px;
+  color: #9ba9a5;
+  font-size: 12px;
+}
+.fd-update-fallback[hidden] {
+  display: none;
 }
 .fd-update-actions {
   display: flex;
@@ -84,6 +115,10 @@
 }
 .fd-update-primary:hover {
   background: #6cf0e4;
+}
+.fd-update-primary:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 .fd-update-secondary {
   border-color: #394747;

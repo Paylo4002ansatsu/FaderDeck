@@ -91,6 +91,9 @@ function createMemoryStorage() {
     async removeItem(key) {
       values.delete(key);
     },
+    async clear() {
+      values.clear();
+    },
   };
 }
 
@@ -214,12 +217,23 @@ async function signOutRecovery() {
 }
 
 async function signOut() {
-  const { error } = await requireSupabaseClient().auth.signOut({ scope: 'local' });
-  if (error) throw error;
+  try {
+    const { error } = await requireSupabaseClient().auth.signOut({ scope: 'local' });
+    if (error) throw error;
+  } finally {
+    await authStorage?.clear?.();
+    await transientAuthStorage.clear();
+  }
 }
 
 async function getCurrentSession() {
   const { data, error } = await requireSupabaseClient().auth.getSession();
+  if (error) throw error;
+  return data.session;
+}
+
+async function refreshCurrentSession() {
+  const { data, error } = await requireSupabaseClient().auth.refreshSession();
   if (error) throw error;
   return data.session;
 }
@@ -237,6 +251,8 @@ async function invokeEdgeFunction(name, body = {}) {
 module.exports = {
   configureAuthStorage,
   getCurrentSession,
+  refreshCurrentSession,
+  shouldPersistSession: () => rememberAuthSession,
   getSupabaseClient,
   invokeEdgeFunction,
   isSupabaseConfigured,

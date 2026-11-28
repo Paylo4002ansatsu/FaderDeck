@@ -9,9 +9,16 @@ const {
   isLoopbackRequest,
   isSameOriginLocalAdminRequest,
   hasLocalHostHeader,
+  hasSameOriginHost,
 } = require('./auth.cjs');
 const defaultSupabaseClient = require('./supabase-client.cjs');
 const { isNetworkFailure } = require('./entitlement-service.cjs');
+const {
+  createAttemptLimiter,
+  createLoginAttemptLimiter,
+  requestAddress,
+  rateLimitMessage,
+} = require('./rate-limiter.cjs');
 
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 const TOKEN_ROTATION_HEADER = 'x-faderdeck-admin';
@@ -24,6 +31,14 @@ function sendJson(response, status, payload) {
     'Cache-Control': 'no-store',
   });
   response.end(JSON.stringify(payload));
+}
+
+function sendRateLimit(response, result) {
+  response.setHeader('Retry-After', String(result.retryAfter));
+  return sendJson(response, 429, {
+    code: 'RATE_LIMITED',
+    error: rateLimitMessage(result.retryAfter, result.busy),
+  });
 }
 
 function readBody(request) {
@@ -148,6 +163,8 @@ function createHttpHandler({
   entitlementService,
   supabaseClient = defaultSupabaseClient,
   updateChecker = { checkForUpdate: async () => null },
+  loginLimiter = createLoginAttemptLimiter(),
+  pairingLimiter = createAttemptLimiter(),
 }) {
   const activeEntitlementService = entitlementService ?? {
     async getEntitlement() {
@@ -170,9 +187,11 @@ function createHttpHandler({
     }
 
     if (!session && !offlineEntitlement) await activeEntitlementService.clearCache?.();
-    const entitlement = session
-      ? safeEntitlement(offlineEntitlement || (await activeEntitlementService.getEntitlement()))
-      : safeEntitlement(null);
+    const entitlement = offlineEntitlement
+      ? safeEntitlement(offlineEntitlement)
+      : session
+        ? safeEntitlement(await activeEntitlementService.getEntitlement())
+        : safeEntitlement(null);
     let trialStatus = null;
 
     if (session && !offlineEntitlement) {
@@ -195,7 +214,7 @@ function createHttpHandler({
       entitlement,
       supabase_configured: supabaseConfigured,
       trial_available: trialAvailable,
-      trial_expired: trialStatus?.expired === true,
+      trial_expired: trialStatus?.expired === true || entitlement.code === 'TRIAL_EXPIRED',
     };
   }
 
@@ -245,6 +264,9 @@ function createHttpHandler({
     }
 
     try {
+      if (pathname.startsWith('/api/') && !hasSameOriginHost(request)) {
+        return sendJson(response, 403, { error: 'Origem ou endereço da ponte não autorizado.' });
+      }
       if (pathname === '/api/bridge-config.js') {
         if (request.method !== 'GET')
           return sendJson(response, 405, { error: 'Método não permitido.' });
@@ -271,9 +293,6 @@ function createHttpHandler({
         });
       }
       if (pathname === '/api/auth') {
-        response.setHeader('Access-Control-Allow-Origin', '*');
-        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        response.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (request.method === 'OPTIONS') {
           response.writeHead(204);
           response.end();
@@ -285,15 +304,32 @@ function createHttpHandler({
           !request.socket.encrypted &&
           isLoopbackRequest(request) &&
           isSameOriginLocalAdminRequest(request, getPort());
-        if (
-          !trustedLocalPanel &&
-          !safeEqual(requestUrl.searchParams.get('token') || '', getToken())
-        )
-          return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
+        if (!trustedLocalPanel) {
+          const address = requestAddress(request);
+          const limit = pairingLimiter.check(address);
+          if (!limit.allowed) return sendRateLimit(response, limit);
+          if (!safeEqual(requestUrl.searchParams.get('token') || '', getToken())) {
+            const failure = pairingLimiter.fail(address);
+            if (!failure.allowed) return sendRateLimit(response, failure);
+            return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
+          }
+          pairingLimiter.succeed(address);
+        }
         return sendJson(response, 200, {
           authorized: true,
           ...(trustedLocalPanel && request.method === 'POST' ? { token: getToken() } : {}),
         });
+      }
+      if (
+        (pathname.startsWith('/api/account/') ||
+          pathname.startsWith('/api/ports') ||
+          pathname === '/api/status' ||
+          pathname === '/api/pairing' ||
+          pathname === '/api/token/regenerate' ||
+          pathname === '/api/app/update-status') &&
+        !safeEqual(String(request.headers['x-faderdeck-token'] || ''), getToken())
+      ) {
+        return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
       }
       if (pathname === '/api/account/status') {
         if (request.method !== 'GET')
@@ -381,36 +417,58 @@ function createHttpHandler({
         }
 
         if (pathname === '/api/account/login') {
-          const body = await readBody(request);
-          if (!body || typeof body !== 'object' || Array.isArray(body)) {
-            return sendJson(response, 400, { error: 'O corpo deve ser um objeto JSON.' });
-          }
-          if (typeof body.email !== 'string' || typeof body.password !== 'string') {
-            return sendJson(response, 400, { error: 'E-mail e senha são obrigatórios.' });
-          }
+          const address = requestAddress(request);
+          const limit = loginLimiter.begin(address);
+          if (!limit.allowed) return sendRateLimit(response, limit);
           try {
-            await supabaseClient.signInWithEmailAndPassword(
-              body.email.trim(),
-              body.password,
-              body.remember !== false,
-            );
-          } catch (error) {
-            return sendJson(response, error.status === 429 ? 429 : 401, {
-              code: 'AUTHENTICATION_FAILED',
-              error:
-                error.status === 429
-                  ? 'Muitas tentativas. Aguarde antes de tentar novamente.'
-                  : 'Não foi possível autenticar com esse e-mail e senha.',
-            });
-          }
-          try {
-            return sendJson(response, 200, await activateTrialIfAvailable());
-          } catch {
-            return sendJson(response, 502, {
-              code: 'TRIAL_ACTIVATION_FAILED',
-              error:
-                'Sua conta foi autenticada, mas não foi possível iniciar o teste grátis. Tente novamente.',
-            });
+            const body = await readBody(request);
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+              return sendJson(response, 400, { error: 'O corpo deve ser um objeto JSON.' });
+            }
+            if (typeof body.email !== 'string' || typeof body.password !== 'string') {
+              return sendJson(response, 400, { error: 'E-mail e senha são obrigatórios.' });
+            }
+            try {
+              await supabaseClient.signInWithEmailAndPassword(
+                body.email.trim(),
+                body.password,
+                body.remember !== false,
+              );
+              loginLimiter.succeed(address);
+            } catch (error) {
+              if (
+                Number.isInteger(error.status) &&
+                error.status >= 400 &&
+                error.status < 500 &&
+                error.status !== 429
+              ) {
+                const failure = loginLimiter.fail(address);
+                if (!failure.allowed) return sendRateLimit(response, failure);
+              }
+              const isAuthError =
+                Number.isInteger(error.status) && error.status >= 400 && error.status < 500;
+              if (!isAuthError) console.error('Não foi possível consultar a autenticação.');
+              return sendJson(response, error.status === 429 ? 429 : isAuthError ? 401 : 502, {
+                code: 'AUTHENTICATION_FAILED',
+                error:
+                  error.status === 429
+                    ? 'Muitas tentativas. Aguarde antes de tentar novamente.'
+                    : isAuthError
+                      ? 'Não foi possível autenticar com esse e-mail e senha.'
+                      : 'Não foi possível conectar ao serviço de autenticação. Tente novamente.',
+              });
+            }
+            try {
+              return sendJson(response, 200, await activateTrialIfAvailable());
+            } catch {
+              return sendJson(response, 502, {
+                code: 'TRIAL_ACTIVATION_FAILED',
+                error:
+                  'Sua conta foi autenticada, mas não foi possível iniciar o teste grátis. Tente novamente.',
+              });
+            }
+          } finally {
+            loginLimiter.end(address);
           }
         }
 
@@ -637,12 +695,12 @@ function createHttpHandler({
       }
       if (pathname === '/api/layout' && request.method === 'GET') {
         if (
-          !(
-            !request.socket.encrypted &&
-            isLoopbackRequest(request) &&
-            isSameOriginLocalAdminRequest(request, getPort())
-          ) &&
-          !safeEqual(requestUrl.searchParams.get('token') || '', getToken())
+          !safeEqual(
+            String(
+              request.headers['x-faderdeck-token'] || requestUrl.searchParams.get('token') || '',
+            ),
+            getToken(),
+          )
         )
           return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
         return sendJson(response, 200, getLayout());
@@ -650,12 +708,7 @@ function createHttpHandler({
       if (pathname === '/api/layout' && request.method === 'PUT') {
         const body = await readBody(request);
         if (
-          !(
-            !request.socket.encrypted &&
-            isLoopbackRequest(request) &&
-            isSameOriginLocalAdminRequest(request, getPort())
-          ) &&
-          !safeEqual(String(body.token || ''), getToken())
+          !safeEqual(String(request.headers['x-faderdeck-token'] || body.token || ''), getToken())
         )
           return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
         const currentLayout = getLayout();
@@ -679,8 +732,6 @@ function createHttpHandler({
       }
       if (request.method === 'POST' && pathname === '/api/ports/select') {
         const body = await readBody(request);
-        if (!safeEqual(String(body.token || ''), getToken()))
-          return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
         if (!(await requireEntitlement(response))) return;
         const midiManager = getMidiManager();
         const selected = midiManager.selectPorts(Number(body.outputIndex), Number(body.inputIndex));

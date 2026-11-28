@@ -167,7 +167,7 @@ test('expired trial takes priority and the real gateway still blocks MIDI', asyn
     const response = await page.evaluate(async () => {
       const result = await fetch('/api/ports/select', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-FaderDeck-Token': 'test-token' },
         body: JSON.stringify({ token: 'test-token', outputIndex: 0, inputIndex: -1 }),
       });
       return { status: result.status, body: await result.json() };

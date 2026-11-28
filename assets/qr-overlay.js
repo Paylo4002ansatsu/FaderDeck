@@ -154,7 +154,7 @@
   }
 
   async function requestJson(url, options = {}) {
-    const response = await fetch(url, { cache: 'no-store', ...options });
+    const response = await window.faderDeckApiFetch(url, { cache: 'no-store', ...options });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
     return data;
@@ -1001,7 +1001,7 @@
       });
 
       try {
-        const response = await fetch('/api/pairing', { cache: 'no-store' });
+        const response = await window.faderDeckApiFetch('/api/pairing', { cache: 'no-store' });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         pairing = await response.json();
         if (modal !== qrModal) return;

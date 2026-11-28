@@ -7,8 +7,17 @@ const {
   isLoopbackHost,
   isLoopbackRequest,
   isSameOriginLocalAdminRequest,
+  hasSameOriginHost,
 } = require('./auth.cjs');
 const { attachWebSocketHandlers } = require('./websocket-handler.cjs');
+const { createAttemptLimiter, requestAddress, rateLimitMessage } = require('./rate-limiter.cjs');
+
+function rejectRateLimited(socket, retryAfter) {
+  const body = JSON.stringify({ code: 'RATE_LIMITED', error: rateLimitMessage(retryAfter) });
+  socket.end(
+    `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfter}\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+  );
+}
 
 function createWebSocketGateway({
   servers,
@@ -18,6 +27,7 @@ function createWebSocketGateway({
   scheduleLayoutSave,
   midiManager,
   entitlementService,
+  pairingLimiter = createAttemptLimiter(),
 }) {
   const wss = new WebSocket.Server({ noServer: true, maxPayload: 1024 * 1024 });
 
@@ -33,19 +43,37 @@ function createWebSocketGateway({
         socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
         return;
       }
+      if (!hasSameOriginHost(request)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
       const trustedLocalPanel =
         !request.socket.encrypted &&
         isLoopbackHost(requestUrl.hostname) &&
         isLoopbackRequest(request) &&
         isSameOriginLocalAdminRequest(request, getLocalPort());
-      if (
-        requestUrl.pathname !== '/ws' ||
-        !safeEqual(requestUrl.searchParams.get('token') || '', getToken())
-      ) {
+      if (requestUrl.pathname !== '/ws') {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
       }
+      const address = requestAddress(request);
+      const limit = pairingLimiter.check(address);
+      if (!limit.allowed) {
+        rejectRateLimited(socket, limit.retryAfter);
+        return;
+      }
+      if (!safeEqual(requestUrl.searchParams.get('token') || '', getToken())) {
+        const failure = pairingLimiter.fail(address);
+        if (!failure.allowed) {
+          rejectRateLimited(socket, failure.retryAfter);
+          return;
+        }
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      pairingLimiter.succeed(address);
       try {
         wss.handleUpgrade(request, socket, head, (client) => {
           client.authorized = true;

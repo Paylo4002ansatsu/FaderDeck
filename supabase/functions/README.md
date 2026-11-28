@@ -18,12 +18,15 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
   dispositivo. A migration aplica o limite de cada plano de forma atômica e
   impede que um computador reinicie o teste com outra conta. A resposta inclui o
   plano, dispositivos, horário do servidor e, quando permitido, uma
-  janela de validação offline de até 72 horas. A janela não ultrapassa a
-  expiração da licença ou do teste. O desktop guarda a sessão e a última
+  janela de validação offline de até 24 horas para o teste e 15 dias para
+  licenças nos clientes novos. O cliente também respeita a expiração da licença
+  ou do teste. O desktop guarda a sessão e a última
   validação no armazenamento protegido do sistema, quando disponível, para
   permitir uso offline após reiniciar quando a opção de manter a sessão está
   marcada. O bridge independente não oferece persistência offline após
-  reiniciar. Clientes antigos recebem no máximo 24 horas.
+  reiniciar. Clientes antigos continuam recebendo as janelas anteriores de 24
+  ou 72 horas. Publique a Edge Function atualizada antes do novo desktop; uma
+  função antiga pode limitar o novo cliente a 24 horas.
 - `device-remove` (POST): revoga o dispositivo informado apenas nas licenças
   pertencentes ao usuário autenticado. Um dispositivo removido só volta a ser
   ativado mediante solicitação explícita, respeitando o limite do plano.
@@ -32,8 +35,9 @@ O desktop revalida o acesso a cada 30 segundos quando possível. Ao reconectar,
 uma revogação pode levar até a próxima revalidação para ser aplicada. A proteção
 offline depende do relógio local após reiniciar; ela rejeita um relógio anterior
 à última validação, mas não impede toda manipulação de relógio ou do cliente.
-Se o armazenamento seguro não estiver disponível, a sessão e a janela offline
-ficam apenas em memória.
+Em headless/CI, quando a criptografia não estiver disponível, a sessão e a janela
+offline ficam apenas em memória. Em produção, a indisponibilidade do cofre
+seguro impede sua inicialização.
 
 A migration `20261127000000_device_licensing.sql` foi aplicada ao projeto
 remoto antes do deploy das funções. Ela preserva planos e dispositivos já

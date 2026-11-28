@@ -121,7 +121,7 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
     const selected = await computer.evaluate(async (token) => {
       const response = await fetch('/api/ports/select', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-FaderDeck-Token': token },
         body: JSON.stringify({ token, outputIndex: 0, inputIndex: 0 }),
       });
       return response.status;
@@ -403,7 +403,10 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
     await expect
       .poll(async () =>
         computer.evaluate(
-          async () => (await (await fetch('/api/status')).json()).connectedMobileClients,
+          async (token) =>
+            (await (await fetch('/api/status', { headers: { 'X-FaderDeck-Token': token } })).json())
+              .connectedMobileClients,
+          bridge.getToken(),
         ),
       )
       .toBe(2);

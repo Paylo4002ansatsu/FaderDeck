@@ -11,11 +11,13 @@ const {
   dialog,
   shell,
   clipboard,
+  ipcMain,
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { isTrustedPanelUrl, safeExternalUrl } = require('./electron-utils.cjs');
 const { advertiseLanService } = require('./bridge/bonjour-advertisement.cjs');
+const { createUpdateDownloader } = require('./bridge/update-downloader.cjs');
 
 const BASE_PORT = 8787;
 const AUTO_QR_DELAY_MS = 5000; // se nenhum celular conectar nesse tempo, mostra o QR sozinho
@@ -31,6 +33,7 @@ let autoQrDone = false;
 let statusTimer = null;
 let autoQrTimer = null;
 let stopBonjour = null;
+let updateDownloader = null;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -75,6 +78,11 @@ async function boot() {
   try {
     bridge = require('./server.cjs');
     port = await bridge.start(BASE_PORT, { currentVersion: app.getVersion() });
+    updateDownloader = createUpdateDownloader({
+      getUpdateStatus: () => bridge.getUpdateStatus(),
+      tempDir: app.getPath('temp'),
+      openPath: (file) => shell.openPath(file),
+    });
     if (process.platform === 'darwin') stopBonjour = advertiseLanService(bridge.getLanPort());
   } catch (error) {
     dialog.showErrorBox('FaderDeck', `Não foi possível iniciar a ponte MIDI.\n\n${error.message}`);
@@ -149,7 +157,12 @@ function openPanel() {
     title: 'FaderDeck',
     backgroundColor: '#13201f',
     show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, 'update-preload.cjs'),
+    },
   });
   panelWindow = window;
   const contents = window.webContents;
@@ -199,6 +212,21 @@ function openPanel() {
       throw error;
     });
   return panelLoaded;
+}
+
+for (const action of ['start', 'status', 'open']) {
+  ipcMain.handle(`faderdeck-update:${action}`, (event) => {
+    if (
+      !panelWindow ||
+      event.sender !== panelWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !isTrustedPanelUrl(event.senderFrame.url, port) ||
+      !updateDownloader
+    ) {
+      throw new Error('Acesso à atualização não autorizado.');
+    }
+    return updateDownloader[action]();
+  });
 }
 
 async function showQr() {
@@ -307,7 +335,10 @@ function buildTrayMenu() {
 
 async function refreshStatus() {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/status`, { cache: 'no-store' });
+    const response = await fetch(`http://127.0.0.1:${port}/api/status`, {
+      cache: 'no-store',
+      headers: { 'X-FaderDeck-Token': bridge.getToken() },
+    });
     const data = await response.json();
     remoteClients = Number(data.remoteClients) || 0;
   } catch {

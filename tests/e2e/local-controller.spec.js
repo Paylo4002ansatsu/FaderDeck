@@ -274,6 +274,24 @@ test('a disconnected desktop browser does not show the mobile pairing warning', 
   }
 });
 
+test('mobile displays pairing lockout and does not retry during the wait', async ({ page }) => {
+  const url = bridge.mobileUrl();
+  test.skip(new URL(url).hostname === '127.0.0.1', 'Nenhuma interface LAN disponível.');
+  let attempts = 0;
+  await page.route('**/api/auth?**', (route) => {
+    attempts += 1;
+    return route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '900' },
+      json: { code: 'RATE_LIMITED', error: 'Aguarde 15 minutos.' },
+    });
+  });
+  await page.goto(url);
+  await expect(page.locator('.fd-mobile-status')).toHaveText('Aguarde 15 min para conectar');
+  await page.waitForTimeout(2000);
+  expect(attempts).toBe(1);
+});
+
 test('mobile HTTP controller initializes, connects via WS and shows disconnect status', async ({
   page,
 }) => {

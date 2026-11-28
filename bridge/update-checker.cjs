@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const RELEASES_API_URL = 'https://api.github.com/repos/Paylo4002ansatsu/FaderDeck/releases';
@@ -80,18 +81,25 @@ function safeHttpsUrl(value, fallback = null) {
   }
 }
 
-function selectDownloadUrl(assets, platform, releaseUrl) {
+function selectDownloadUrl(
+  assets,
+  platform,
+  releaseUrl,
+  arch = process.arch,
+  osRelease = os.release(),
+) {
   if (!Array.isArray(assets)) return releaseUrl;
 
-  const extensions =
-    platform === 'darwin' ? ['.dmg', '.zip'] : platform === 'win32' ? ['.exe'] : [];
-  for (const extension of extensions) {
-    const asset = assets.find(
-      (candidate) =>
-        typeof candidate?.name === 'string' &&
-        candidate.name.toLowerCase().endsWith(extension) &&
-        safeHttpsUrl(candidate.browser_download_url),
-    );
+  let names = [];
+  if (platform === 'darwin' && ['arm64', 'x64'].includes(arch)) {
+    const darwinVersion = Number.parseInt(osRelease, 10);
+    if (darwinVersion === 21 && arch === 'x64') names = ['FaderDeck-Mac-Monterey-Intel.dmg'];
+    else if (darwinVersion >= 22) names = [`FaderDeck-Mac-${arch}.dmg`, 'FaderDeck-Mac.dmg'];
+  } else if (platform === 'win32' && arch === 'x64') {
+    names = ['FaderDeck-Windows-Setup.exe'];
+  }
+  for (const name of names) {
+    const asset = assets.find((candidate) => candidate?.name === name);
     if (asset) return safeHttpsUrl(asset.browser_download_url, releaseUrl);
   }
   return releaseUrl;
@@ -140,7 +148,10 @@ function userFacingNotes(body, version) {
     }
     if (inFence) continue;
     if (!inHighlights) {
-      inHighlights = /^ {0,3}###\s+Destaques para você\s*#*\s*$/i.test(line);
+      inHighlights =
+        /^ {0,3}#{2,3}\s+(?:Destaques para você|Destaques|Novidades para (?:o usuário|você)|Novidades)\s*#*\s*$/i.test(
+          line,
+        );
       continue;
     }
     if (!line.trim()) continue;
@@ -149,9 +160,15 @@ function userFacingNotes(body, version) {
     const item = match[1]
       .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
       .replace(/<[^>]*>/g, '')
-      .replace(/[*_`~]/g, '')
+      .replace(/[*_`~#]/g, '')
       .trim();
-    if (!item || /https?:\/\/|www\.|full changelog/i.test(item)) continue;
+    if (
+      !item ||
+      /https?:\/\/|www\.|full changelog|\bcache\b|testes?\s+de\s+regress[aã]o|refatoraç[aã]o|migrations?|\brls\b|ci\s*\/\s*cd|\bbuild\b/i.test(
+        item,
+      )
+    )
+      continue;
     items.push(item);
   }
   return items.join('\n');
@@ -161,6 +178,8 @@ function createUpdateChecker({
   packageJsonPath = path.join(__dirname, '..', 'package.json'),
   currentVersion: installedVersion,
   platform = process.platform,
+  arch = process.arch,
+  osRelease = os.release(),
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   cacheTtlMs = DEFAULT_CACHE_TTL_MS,
@@ -246,6 +265,9 @@ function createUpdateChecker({
           `${release.name || ''}\n${release.body || ''}`,
         );
         const updateAvailable = pending.length > 0;
+        const downloadUrl = updateAvailable
+          ? selectDownloadUrl(release.assets, platform, releaseUrl, arch, osRelease)
+          : null;
 
         return {
           currentVersion,
@@ -253,8 +275,10 @@ function createUpdateChecker({
           updateAvailable,
           mandatory: updateAvailable && mandatory,
           releaseNotes,
-          downloadUrl: updateAvailable
-            ? selectDownloadUrl(release.assets, platform, releaseUrl)
+          downloadUrl,
+          downloadDigest: Array.isArray(release.assets)
+            ? (release.assets.find((asset) => asset.browser_download_url === downloadUrl)?.digest ??
+              null)
             : null,
           releaseUrl,
         };
