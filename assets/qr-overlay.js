@@ -265,11 +265,11 @@
     kicker.className = 'fdqr-identity-kicker';
     kicker.textContent = 'FADERDECK / DESKTOP';
     const identityTitle = document.createElement('h1');
-    identityTitle.append('Seu controlador.', document.createElement('br'), 'Sua licença.');
+    identityTitle.append('Seu controlador,', document.createElement('br'), 'no seu bolso.');
     const identityDescription = document.createElement('p');
     identityDescription.className = 'fdqr-identity-description';
     identityDescription.textContent =
-      '7 dias grátis no cadastro. Gerencie sua licença com segurança pela sua conta.';
+      'Faça o cadastro e ganhe 7 dias grátis. Aproveite!';
     const identityContent = document.createElement('div');
     identityContent.append(brand, kicker, identityTitle, identityDescription);
     const securityPill = document.createElement('div');
