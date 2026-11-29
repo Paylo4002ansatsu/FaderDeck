@@ -201,7 +201,7 @@ function addUpdateModal(status) {
         ? 'Download concluído, mas não foi possível abrir o instalador. Tente reabri-lo.'
         : update.platform === 'darwin'
           ? 'Download concluído! Na janela que acabou de abrir, arraste o ícone do FaderDeck para a pasta Aplicativos e clique em Substituir para concluir a atualização.'
-          : 'Download concluído! Confirme o instalador e encerre a versão atual para concluir a atualização.';
+          : 'Download concluído! O FaderDeck será fechado automaticamente. Confirme o instalador para concluir a atualização.';
       details.textContent = update.openError || '';
       download.disabled = false;
       download.textContent = update.platform === 'darwin' ? 'Reabrir DMG' : 'Reabrir instalador';

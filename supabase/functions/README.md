@@ -9,14 +9,15 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
 
 - `trial-start` (POST): recebe `device_hash` e opcionalmente `device_label` e
   usa a mesma validação de licenciamento para iniciar ou consultar o trial.
-  Um computador já registrado mantém seu prazo original, inclusive em outra
-  conta. Clientes antigos que não enviam o identificador recebem uma resposta
+  O prazo pertence à conta e é compartilhado entre computadores; em uma máquina
+  já registrada prevalece a data mais antiga entre conta e computador.
+  Clientes antigos que não enviam o identificador recebem uma resposta
   de ativação pendente; o trial é criado apenas na validação do computador.
 - `trial-status`: devolve o trial do cliente autenticado e marca como expirado
   quando o relógio do servidor alcança `ends_at`.
 - `license-validate` (POST): valida a licença ou o teste do cliente e registra o
   dispositivo. A migration aplica o limite de cada plano de forma atômica e
-  impede que um computador reinicie o teste com outra conta. A resposta inclui o
+  impede que uma conta ou computador reinicie o teste. A resposta inclui o
   plano, dispositivos, horário do servidor e, quando permitido, uma
   janela de validação offline de até 24 horas para o teste e 15 dias para
   licenças nos clientes novos. O cliente também respeita a expiração da licença
@@ -46,7 +47,8 @@ como Multi (dois computadores). O backend comercial deve informar `plan_code` e
 `max_devices` explicitamente ao criar novas licenças. A escrita direta das
 tabelas de dispositivos e trials fica reservada ao backend. Trials antigos
 são vinculados aos computadores que os utilizarem, sem reiniciar seus prazos.
-Não é possível recuperar o histórico de computadores anterior à migration.
+Não é possível recuperar associações de computadores antigos que não foram
+registradas; o prazo já salvo em `trials` continua sendo a referência da conta.
 Antes de publicar as funções atualizadas, aplique e teste a migration local
 `20261128000000_explicit_device_reactivation.sql` no ambiente apropriado.
 

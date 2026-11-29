@@ -210,6 +210,6 @@ test('download failure offers retry and the release page', async ({ page }) => {
     'https://github.com/Paylo4002ansatsu/FaderDeck/releases/latest',
   );
   await dialog.getByRole('button', { name: 'Tentar novamente' }).click();
-  await expect(dialog.getByText(/Confirme o instalador e encerre a versão atual/)).toBeVisible();
+  await expect(dialog.getByText(/FaderDeck será fechado automaticamente/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Reabrir instalador' })).toBeVisible();
 });

@@ -78,7 +78,11 @@ async function boot() {
     updateDownloader = createUpdateDownloader({
       getUpdateStatus: () => bridge.getUpdateStatus(),
       tempDir: app.getPath('temp'),
-      openPath: (file) => shell.openPath(file),
+      openPath: async (file) => {
+        const error = await shell.openPath(file);
+        if (!error && process.platform === 'win32') setTimeout(() => app.quit(), 500);
+        return error;
+      },
     });
     if (process.platform === 'darwin') stopBonjour = advertiseLanService(bridge.getLanPort());
   } catch (error) {

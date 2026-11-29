@@ -219,3 +219,14 @@ Não exportar nem compartilhar dumps sem proteção: podem conter dados pessoais
    transação.
 3. Alterações remotas futuras, inclusive Auth, Edge Functions, pagamentos ou
    licenciamento, exigem revisão e autorização próprias.
+
+## Envio de e-mails com Resend
+
+Os e-mails de cadastro e recuperação são enviados pelo Supabase Auth, não pelas
+Edge Functions. Verifique um domínio no Resend e configure, no painel do
+Supabase em **Authentication → SMTP Settings**, um remetente desse domínio,
+o servidor `smtp.resend.com`, a porta e as credenciais SMTP fornecidas pelo
+Resend. Não use o remetente de testes para enviar a outros destinatários.
+`SMTP_FROM_EMAIL` em `.env.example` é apenas uma referência para configuração
+no servidor: preenchê-la não altera automaticamente o SMTP do Supabase
+hospedado. Nunca inclua a chave do Resend no app ou em arquivos versionados.

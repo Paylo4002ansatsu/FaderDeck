@@ -18,6 +18,8 @@ async function startMain(dataDir, platform) {
     errors: [],
     scripts: [],
     timeouts: [],
+    timeoutDelays: [],
+    quits: 0,
     relaunches: 0,
     exits: [],
     starts: 0,
@@ -32,7 +34,7 @@ async function startMain(dataDir, platform) {
     getVersion: () => '1.0.10',
     getLoginItemSettings: () => ({ wasOpenedAtLogin: false, openAtLogin: false }),
     setLoginItemSettings: () => {},
-    quit: () => {},
+    quit: () => calls.quits++,
     exit: (code) => calls.exits.push(code),
     relaunch: () => calls.relaunches++,
   });
@@ -92,7 +94,7 @@ async function startMain(dataDir, platform) {
       },
       showErrorBox: (title, message) => calls.errors.push({ title, message }),
     },
-    shell: { openPath: async () => '', openExternal: async () => {} },
+    shell: { openPath: async () => calls.openPathError || '', openExternal: async () => {} },
     clipboard: { writeText: () => {} },
     ipcMain: { handle: () => {} },
   };
@@ -100,7 +102,12 @@ async function startMain(dataDir, platform) {
     electron,
     './electron-utils.cjs': require('../electron-utils.cjs'),
     './bridge/bonjour-advertisement.cjs': { advertiseLanService: () => () => {} },
-    './bridge/update-downloader.cjs': { createUpdateDownloader: () => ({}) },
+    './bridge/update-downloader.cjs': {
+      createUpdateDownloader: (options) => {
+        calls.updater = options;
+        return {};
+      },
+    },
     './server.cjs': bridge,
   };
   vm.runInNewContext(mainSource, {
@@ -111,8 +118,9 @@ async function startMain(dataDir, platform) {
     fetch: async () => ({ json: async () => ({ remoteClients: 0 }) }),
     setInterval: () => 1,
     clearInterval: () => {},
-    setTimeout: (callback) => {
+    setTimeout: (callback, delay) => {
       calls.timeouts.push(callback);
+      calls.timeoutDelays.push(delay);
       return 1;
     },
     clearTimeout: () => {},
@@ -146,6 +154,26 @@ test('fresh installations start without migration dialogs or automatic QR popups
       false,
     );
   }
+});
+
+test('Windows quits after opening the installer, but not after an error or on macOS', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-update-open-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const windows = await startMain(path.join(directory, 'windows'), 'win32');
+  windows.openPathError = 'Não foi possível abrir';
+  assert.equal(await windows.updater.openPath('installer.exe'), windows.openPathError);
+  assert.equal(windows.timeouts.length, 0);
+  windows.openPathError = '';
+  assert.equal(await windows.updater.openPath('installer.exe'), '');
+  assert.deepEqual(windows.timeoutDelays, [500]);
+  assert.equal(windows.quits, 0);
+  windows.timeouts[0]();
+  assert.equal(windows.quits, 1);
+
+  const mac = await startMain(path.join(directory, 'mac'), 'darwin');
+  assert.equal(await mac.updater.openPath('installer.dmg'), '');
+  assert.equal(mac.timeouts.length, 0);
+  assert.equal(mac.quits, 0);
 });
 
 test('legacy import remains available in settings and preserves existing files', async (t) => {

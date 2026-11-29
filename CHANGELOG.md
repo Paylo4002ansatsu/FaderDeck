@@ -3,6 +3,19 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.12
+
+### Destaques para você
+
+- Seu período de teste mantém a data de vencimento ao acessar em outro computador.
+- No Windows, o FaderDeck se fecha automaticamente ao abrir o instalador da atualização.
+
+### Correções & Arquitetura
+
+- Validação de trial por conta e computador, preservando a data mais restritiva.
+- Testes para o prazo do trial e a abertura do instalador.
+- Orientações de configuração do remetente de e-mails no Supabase Auth.
+
 ## 1.0.11
 
 ### Destaques para você

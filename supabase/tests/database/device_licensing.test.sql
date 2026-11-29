@@ -1,5 +1,5 @@
 BEGIN;
-SELECT extensions.plan(29);
+SELECT extensions.plan(41);
 
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
@@ -7,14 +7,20 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000203', 'trial@example.invalid'),
   ('00000000-0000-4000-8000-000000000204', 'legacy@example.invalid'),
   ('00000000-0000-4000-8000-000000000205', 'legacy-license@example.invalid'),
-  ('00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid');
+  ('00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid'),
+  ('00000000-0000-4000-8000-000000000207', 'five-days@example.invalid'),
+  ('00000000-0000-4000-8000-000000000208', 'shared-machine@example.invalid'),
+  ('00000000-0000-4000-8000-000000000209', 'email-history@example.invalid');
 INSERT INTO public.customers (id, auth_user_id, email) VALUES
   ('10000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
   ('10000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000202', 'multi@example.invalid'),
   ('10000000-0000-4000-8000-000000000203', '00000000-0000-4000-8000-000000000203', 'trial@example.invalid'),
   ('10000000-0000-4000-8000-000000000204', '00000000-0000-4000-8000-000000000204', 'legacy@example.invalid'),
   ('10000000-0000-4000-8000-000000000205', '00000000-0000-4000-8000-000000000205', 'legacy-license@example.invalid'),
-  ('10000000-0000-4000-8000-000000000206', '00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid');
+  ('10000000-0000-4000-8000-000000000206', '00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid'),
+  ('10000000-0000-4000-8000-000000000207', '00000000-0000-4000-8000-000000000207', 'five-days@example.invalid'),
+  ('10000000-0000-4000-8000-000000000208', '00000000-0000-4000-8000-000000000208', 'shared-machine@example.invalid'),
+  ('10000000-0000-4000-8000-000000000209', '00000000-0000-4000-8000-000000000209', 'email-history@example.invalid');
 INSERT INTO public.licenses (customer_id, product_code, status, plan_code, max_devices) VALUES
   ('10000000-0000-4000-8000-000000000201', 'solo', 'active', 'solo_30', 1),
   ('10000000-0000-4000-8000-000000000202', 'multi', 'active', 'multi_50', 2),
@@ -87,7 +93,7 @@ SELECT extensions.is(
   'Another account retains the original device trial expiry');
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000203', repeat('9', 64), 'New')->>'allowed',
-  'true', 'A different computer receives its own trial');
+  'false', 'A different computer cannot restart the account trial');
 INSERT INTO public.trials (customer_id, starts_at, ends_at, status)
 VALUES ('10000000-0000-4000-8000-000000000204', now() - interval '8 days', now() - interval '1 day', 'expired');
 SELECT extensions.is(
@@ -95,7 +101,47 @@ SELECT extensions.is(
   'false', 'Legacy trial is preserved for the first computer');
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000204', repeat('7', 64), 'New')->>'allowed',
-  'true', 'A later computer can receive its own trial');
+  'false', 'A later computer cannot restart the legacy account trial');
+
+INSERT INTO public.trials (customer_id, starts_at, ends_at, status, device_trial_bound)
+VALUES
+  ('10000000-0000-4000-8000-000000000207', now() - interval '2 days', now() + interval '5 days', 'active', true),
+  ('10000000-0000-4000-8000-000000000208', now() - interval '2 days', now() + interval '5 days', 'active', true);
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000207', repeat('1', 64), 'First')->>'expires_at')::timestamptz,
+  now() + interval '5 days', 'First computer uses the original account expiry');
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000207', repeat('2', 64), 'Second')->>'expires_at')::timestamptz,
+  now() + interval '5 days', 'Second computer inherits five remaining days');
+SELECT extensions.is(
+  (SELECT trial_expires_at FROM public.device_trials WHERE machine_id = repeat('2', 64)),
+  now() + interval '5 days', 'Second computer stores the original expiry');
+SELECT extensions.is(
+  (SELECT first_user_id FROM public.device_trials WHERE machine_id = repeat('2', 64)),
+  '00000000-0000-4000-8000-000000000207'::uuid, 'New machine records the authenticated account');
+SELECT extensions.is(
+  (SELECT first_email FROM public.device_trials WHERE machine_id = repeat('2', 64)),
+  'five-days@example.invalid', 'New machine records the account email');
+SELECT extensions.is(
+  public.validate_device_entitlement('10000000-0000-4000-8000-000000000208', repeat('f', 64), 'Used')->>'allowed',
+  'false', 'An expired machine blocks an otherwise active account');
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000208', repeat('f', 64), 'Used')->>'expires_at')::timestamptz,
+  now() - interval '1 day', 'An expired machine provides the more restrictive expiry');
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000208', repeat('3', 64), 'New')->>'expires_at')::timestamptz,
+  now() + interval '5 days', 'Another machine retains the account expiry');
+INSERT INTO public.device_trials (machine_id, first_email, trial_started_at, trial_expires_at)
+VALUES (repeat('4', 64), 'email-history@example.invalid', now() - interval '3 days', now() + interval '4 days');
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000209', repeat('0', 64), 'New')->>'expires_at')::timestamptz,
+  now() + interval '4 days', 'Existing email history prevents an account trial reset');
+SELECT extensions.is(
+  (SELECT ends_at FROM public.trials WHERE customer_id = '10000000-0000-4000-8000-000000000209'),
+  now() + interval '4 days', 'Account trial is created from prior email history');
+SELECT extensions.ok(
+  NOT pg_catalog.has_function_privilege('authenticated', 'public.validate_account_trial(uuid,text)', 'EXECUTE'),
+  'Authenticated clients cannot invoke the trial helper directly');
 SELECT extensions.ok(
   NOT pg_catalog.has_function_privilege('authenticated', 'public.validate_device_entitlement(uuid,text,text)', 'EXECUTE'),
   'Authenticated clients cannot invoke privileged validation directly');
@@ -131,6 +177,9 @@ SET LOCAL ROLE service_role;
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000202', repeat('c', 64), 'First')->>'allowed',
   'true', 'Service role can validate devices');
+SELECT extensions.is(
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000207', repeat('2', 64), 'Second')->>'expires_at')::timestamptz,
+  now() + interval '5 days', 'Service role can validate the account trial helper');
 RESET ROLE;
 
 SELECT * FROM extensions.finish();
