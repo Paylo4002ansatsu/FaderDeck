@@ -60,3 +60,17 @@ npm run check
 ```
 
 Para a recuperação de senha, configure o template de e-mail do Supabase para incluir `{{ .Token }}`. As notas do modal de atualização ficam em `### Destaques para você` no [CHANGELOG.md](CHANGELOG.md). O aplicativo baixa o instalador oficial e o abre: no macOS, arraste o FaderDeck para Aplicativos e substitua a versão anterior; no Windows, siga o instalador.
+
+## Segurança de versão mínima e publicação
+
+As Edge Functions comerciais (`trial-start`, `trial-status`, `license-validate` e `device-remove`) exigem `x-app-version` e JWT Supabase válido. A migration `20261129000000_minimum_supported_app_version.sql` cria `public.app_config`; sua leitura é pública e somente `service_role` pode escrever. A política bloqueia builds abaixo de `min_supported_version` com HTTP 426 (`APP_OUTDATED`). O cliente Electron envia a versão retornada por `app.getVersion()` e só habilita MIDI, WebSocket e acesso LAN depois de validar sessão e licença/trial online. Falha de rede não transforma cache offline em autorização de inicialização.
+
+### Checklist para elevar `min_supported_version`
+
+1. Publique e valide a nova versão do instalador e a release do GitHub antes de alterar o mínimo. Atualize `latest_version` e, após confirmar o download em cada plataforma suportada, eleve `min_supported_version` em `public.app_config` usando credenciais `service_role` somente em ambiente administrativo seguro.
+2. Confirme que a release mais recente contém instaladores assinados/publicados e que o link de download abre. Builds abaixo do mínimo serão bloqueados; mantenha janela e aviso de atualização compatíveis com a comunicação aos usuários.
+3. Ao elevar o mínimo, arquive releases incompatíveis na página **GitHub → Releases** (marque-as como *pre-release* ou exclua-as, conforme a política de retenção), e remova ou corrija links públicos antigos de download no site e na documentação. Preserve fontes e artefatos exigidos por auditoria/rollback em armazenamento privado; não apague tags sem avaliar referências e reprodutibilidade.
+4. Verifique no painel Supabase os valores de `min_supported_version` e `latest_version`, faça teste de versão ausente/antiga (426), teste de JWT ausente/inválido (401) e smoke test em conta válida antes de anunciar o corte.
+5. Audite `.github/workflows/`, `package.json`, `.env*`, `runtime-config.generated.cjs` e o conteúdo do instalador. Chaves `service_role`, tokens pessoais, credenciais de assinatura e segredos de publicação devem existir apenas como GitHub Actions Secrets/variáveis protegidas e nunca no repositório, log, artefato ou bundle. `SUPABASE_URL` e chave publishable/anon são públicas por desenho; não as confunda com `service_role`.
+
+Execute `npm run check`, `npm run test:db`, `npx supabase db push` e `npx supabase functions deploy` para validar e publicar. Deploy exige CLI autenticada e projeto Supabase vinculado.

@@ -69,6 +69,15 @@ loadPublicSupabaseEnv();
 
 const generatedConfigPath = path.join(__dirname, 'runtime-config.generated.cjs');
 const generatedConfig = fs.existsSync(generatedConfigPath) ? require(generatedConfigPath) : {};
+const packageVersion = require('../package.json').version;
+let appVersion = packageVersion;
+
+function setAppVersion(version) {
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new TypeError('A versão do aplicativo é inválida.');
+  }
+  appVersion = version;
+}
 
 function isSupabaseConfigured(env = process.env) {
   const url = env.SUPABASE_URL || (env === process.env ? generatedConfig.url : '');
@@ -243,14 +252,81 @@ async function invokeEdgeFunction(name, body = {}) {
     throw new TypeError(`Unsupported Supabase Edge Function: ${name}`);
   }
 
-  const { data, error } = await requireSupabaseClient().functions.invoke(name, { body });
-  if (error) throw error;
+  const configuredClient = requireSupabaseClient();
+  const { data: sessionData, error: sessionError } = await configuredClient.auth.getSession();
+  const session = sessionData?.session;
+  if (sessionError || !session?.access_token) {
+    const error = new Error('Entre na sua conta antes de continuar.');
+    error.status = 401;
+    error.code = 'AUTHENTICATION_REQUIRED';
+    throw error;
+  }
+  const { data: userData, error: userError } = await configuredClient.auth.getUser(
+    session.access_token,
+  );
+  if (userError || !userData?.user) {
+    const error = new Error('A sessão da conta expirou. Entre novamente.');
+    error.status = 401;
+    error.code = 'AUTHENTICATION_REQUIRED';
+    throw error;
+  }
+
+  const { data, error } = await configuredClient.functions.invoke(name, {
+    body,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'x-app-version': appVersion,
+    },
+  });
+  if (error) {
+    const response = error.context;
+    let payload = null;
+    try {
+      if (response && typeof response.clone === 'function') payload = await response.clone().json();
+    } catch {}
+    const status = Number.isInteger(response?.status) ? response.status : error.status;
+    if (status === 426 || payload?.error === 'APP_OUTDATED') {
+      const outdated = new Error(
+        payload?.message || 'Esta versão do FaderDeck foi descontinuada. Atualize para continuar.',
+      );
+      outdated.status = 426;
+      outdated.code = 'APP_OUTDATED';
+      outdated.minVersion = payload?.minVersion;
+      outdated.payload = payload;
+      throw outdated;
+    }
+    if (status === 401) {
+      const unauthorized = new Error('A sessão da conta expirou. Entre novamente.');
+      unauthorized.status = 401;
+      unauthorized.code = 'AUTHENTICATION_REQUIRED';
+      throw unauthorized;
+    }
+    throw error;
+  }
   return data;
+}
+
+async function getMinimumSupportedVersion() {
+  const configuredClient = requireSupabaseClient();
+  const { data, error } = await configuredClient
+    .from('app_config')
+    .select('value')
+    .eq('key', 'min_supported_version')
+    .maybeSingle();
+  if (error) throw error;
+  return typeof data?.value === 'string' ? data.value : null;
+}
+
+function getAppVersion() {
+  return appVersion;
 }
 
 module.exports = {
   configureAuthStorage,
+  setAppVersion,
   getCurrentSession,
+  getMinimumSupportedVersion,
+  getAppVersion,
   refreshCurrentSession,
   shouldPersistSession: () => rememberAuthSession,
   getSupabaseClient,

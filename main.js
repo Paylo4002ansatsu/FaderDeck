@@ -74,6 +74,7 @@ async function boot() {
   process.env.FADERDECK_DATA_DIR = dataDir;
   try {
     bridge = require('./server.cjs');
+    bridge.setAppVersion?.(app.getVersion());
     port = await bridge.start(BASE_PORT, { currentVersion: app.getVersion() });
     updateDownloader = createUpdateDownloader({
       getUpdateStatus: () => bridge.getUpdateStatus(),
@@ -84,7 +85,8 @@ async function boot() {
         return error;
       },
     });
-    if (process.platform === 'darwin') stopBonjour = advertiseLanService(bridge.getLanPort());
+    if (process.platform === 'darwin' && bridge.isOperational?.())
+      stopBonjour = advertiseLanService(bridge.getLanPort());
   } catch (error) {
     dialog.showErrorBox('FaderDeck', `Não foi possível iniciar a ponte MIDI.\n\n${error.message}`);
     if (bridge) await bridge.shutdown().catch(() => {});

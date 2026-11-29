@@ -123,6 +123,11 @@
 
   function publishAccountStatus(status) {
     renderAccountIndicator(status);
+    if (status?.app_outdated === true) {
+      close();
+      window.dispatchEvent(new CustomEvent('faderdeck:account-status', { detail: status }));
+      return;
+    }
     window.dispatchEvent(new CustomEvent('faderdeck:account-status', { detail: status }));
     if (
       status?.entitlement?.allowed !== true &&
@@ -268,8 +273,7 @@
     identityTitle.append('Seu controlador,', document.createElement('br'), 'no seu bolso.');
     const identityDescription = document.createElement('p');
     identityDescription.className = 'fdqr-identity-description';
-    identityDescription.textContent =
-      'Faça o cadastro e ganhe 7 dias grátis. Aproveite!';
+    identityDescription.textContent = 'Faça o cadastro e ganhe 7 dias grátis. Aproveite!';
     const identityContent = document.createElement('div');
     identityContent.append(brand, kicker, identityTitle, identityDescription);
     const securityPill = document.createElement('div');

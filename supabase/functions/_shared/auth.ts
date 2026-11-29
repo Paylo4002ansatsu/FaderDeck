@@ -3,11 +3,13 @@ import {
   type SupabaseClient,
   type User,
 } from 'https://esm.sh/@supabase/supabase-js@2';
+import { authorizeClientRequest } from './request-security.mjs';
 
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly responseBody?: unknown,
   ) {
     super(message);
     this.name = 'HttpError';
@@ -26,7 +28,7 @@ export function jsonResponse(body: unknown, status = 200): Response {
 
 export function errorResponse(error: unknown): Response {
   if (error instanceof HttpError) {
-    return jsonResponse({ error: error.message }, error.status);
+    return jsonResponse(error.responseBody ?? { error: error.message }, error.status);
   }
 
   console.error('Edge Function failed', error);
@@ -53,14 +55,7 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
   return body;
 }
 
-export async function authenticateRequest(request: Request): Promise<User> {
-  const authorization = request.headers.get('Authorization');
-  const tokenMatch = authorization?.match(/^Bearer\s+(\S+)$/i);
-
-  if (!tokenMatch) {
-    throw new HttpError(401, 'A valid Bearer token is required.');
-  }
-
+async function getMinimumSupportedVersion(): Promise<string> {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const publicKey = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY');
 
@@ -68,23 +63,60 @@ export async function authenticateRequest(request: Request): Promise<User> {
     throw new Error('SUPABASE_URL and a publishable/anon key must be configured.');
   }
 
-  const supabase = createClient(supabaseUrl, publicKey, {
+  const configClient = createClient(supabaseUrl, publicKey, {
     auth: {
       autoRefreshToken: false,
       detectSessionInUrl: false,
       persistSession: false,
     },
-    global: {
-      headers: { Authorization: `Bearer ${tokenMatch[1]}` },
-    },
   });
-  const { data, error } = await supabase.auth.getUser(tokenMatch[1]);
+  const { data, error } = await configClient
+    .from('app_config')
+    .select('value')
+    .eq('key', 'min_supported_version')
+    .maybeSingle();
+  if (error) throw error;
+  if (typeof data?.value !== 'string') {
+    throw new Error('min_supported_version is not configured in public.app_config.');
+  }
+  return data.value;
+}
 
-  if (error || !data.user) {
-    throw new HttpError(401, 'The Bearer token is invalid or expired.');
+export async function authenticateRequest(request: Request, minVersion: string): Promise<User> {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const publicKey = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !publicKey) {
+    throw new Error('SUPABASE_URL and a publishable/anon key must be configured.');
   }
 
-  return data.user;
+  const result = await authorizeClientRequest(request, {
+    minVersion,
+    verifyJwt: async (token: string): Promise<User | null> => {
+      const supabase = createClient(supabaseUrl, publicKey, {
+        auth: {
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          persistSession: false,
+        },
+        global: { headers: { Authorization: `Bearer ${token}` } },
+      });
+      const { data, error } = await supabase.auth.getUser(token);
+      return error || !data.user ? null : data.user;
+    },
+  });
+
+  if (result.response) {
+    const body = await result.response.json();
+    const message =
+      typeof body.message === 'string'
+        ? body.message
+        : typeof body.error === 'string'
+          ? body.error
+          : 'Request rejected.';
+    throw new HttpError(result.response.status, message, body);
+  }
+
+  return result.user;
 }
 
 function createPrivilegedClient(): SupabaseClient {
@@ -108,7 +140,8 @@ function createPrivilegedClient(): SupabaseClient {
 export async function authenticateAndCreatePrivilegedClient(
   request: Request,
 ): Promise<{ user: User; supabase: SupabaseClient }> {
-  const user = await authenticateRequest(request);
+  const minVersion = await getMinimumSupportedVersion();
+  const user = await authenticateRequest(request, minVersion);
   return { user, supabase: createPrivilegedClient() };
 }
 

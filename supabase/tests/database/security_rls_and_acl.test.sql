@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT extensions.plan(79);
+SELECT extensions.plan(84);
 
 INSERT INTO auth.users (
   id,
@@ -124,6 +124,32 @@ VALUES
 
 INSERT INTO public.admin_profiles (user_id)
 VALUES ('00000000-0000-4000-8000-000000000103');
+
+SELECT extensions.ok(
+  (SELECT relation.relrowsecurity FROM pg_catalog.pg_class AS relation WHERE relation.oid = 'public.app_config'::pg_catalog.regclass),
+  'app_config has row-level security enabled'
+);
+SELECT extensions.ok(
+  pg_catalog.has_table_privilege('anon', 'public.app_config', 'SELECT'),
+  'anon can read app_config'
+);
+SELECT extensions.ok(
+  NOT pg_catalog.has_table_privilege('anon', 'public.app_config', 'INSERT') AND
+  NOT pg_catalog.has_table_privilege('anon', 'public.app_config', 'UPDATE') AND
+  NOT pg_catalog.has_table_privilege('anon', 'public.app_config', 'DELETE'),
+  'anon cannot write app_config'
+);
+SELECT extensions.ok(
+  pg_catalog.has_table_privilege('service_role', 'public.app_config', 'INSERT') AND
+  pg_catalog.has_table_privilege('service_role', 'public.app_config', 'UPDATE') AND
+  pg_catalog.has_table_privilege('service_role', 'public.app_config', 'DELETE'),
+  'service_role can write app_config'
+);
+SELECT extensions.is(
+  (SELECT value FROM public.app_config WHERE key = 'min_supported_version'),
+  '1.0.12',
+  'minimum supported version starts at the current package release'
+);
 
 SELECT extensions.ok(
   NOT pg_catalog.has_function_privilege('anon', 'public.is_admin()', 'EXECUTE'),

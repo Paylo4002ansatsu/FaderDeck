@@ -43,6 +43,38 @@ test('denies access when there is no authenticated session', async () => {
   assert.equal(validationCalls, 0);
 });
 
+test('online-only entitlement denies missing sessions without using cached access', async () => {
+  let validationCalls = 0;
+  const service = createEntitlementService({
+    getSession: async () => null,
+    validateLicense: async () => {
+      validationCalls += 1;
+      return validEntitlement();
+    },
+  });
+  const entitlement = await service.getEntitlement({ onlineOnly: true });
+  assert.equal(entitlement.allowed, false);
+  assert.equal(validationCalls, 0);
+});
+
+test('online-only entitlement preserves APP_OUTDATED and fails closed', async () => {
+  const service = createEntitlementService({
+    getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
+    validateLicense: async () => {
+      const error = new Error('Atualize agora.');
+      error.status = 426;
+      error.code = 'APP_OUTDATED';
+      error.minVersion = '2.0.0';
+      throw error;
+    },
+    getDeviceHash: () => 'stable-device-hash',
+  });
+  const entitlement = await service.getEntitlement({ onlineOnly: true });
+  assert.equal(entitlement.allowed, false);
+  assert.equal(entitlement.code, 'APP_OUTDATED');
+  assert.equal(entitlement.min_version, '2.0.0');
+});
+
 test('accepts a valid server entitlement and sends the local device hash', async () => {
   let requestBody;
   const service = createEntitlementService({

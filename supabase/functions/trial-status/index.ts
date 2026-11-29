@@ -8,6 +8,9 @@ import {
 Deno.serve(async (request: Request): Promise<Response> => {
   try {
     const { user, supabase } = await authenticateAndCreatePrivilegedClient(request);
+    if (request.method !== 'POST') {
+      return jsonResponse({ error: 'Method not allowed.' }, 405);
+    }
     const customer = await ensureCustomer(supabase, user);
     const now = new Date();
     const serverTime = now.toISOString();

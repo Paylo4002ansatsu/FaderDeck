@@ -303,13 +303,14 @@ function createEntitlementService({
     };
   }
 
-  async function getEntitlement({ reactivate = false } = {}) {
+  async function getEntitlement({ reactivate = false, onlineOnly = false } = {}) {
     const sequence = ++validationSequence;
     let session;
     try {
       session = await getSession();
     } catch (error) {
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+      if (onlineOnly) return deniedEntitlement('session_unavailable');
       if (isNetworkFailure(error) && !reactivate) {
         const restoreError = await restoreOfflineCache();
         if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
@@ -342,6 +343,7 @@ function createEntitlementService({
         sessionRefreshed = true;
       } catch (error) {
         if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+        if (onlineOnly) return deniedEntitlement('session_unavailable');
         if (isNetworkFailure(error) && !reactivate) {
           const restoreError = await restoreOfflineCache(userId);
           return cached
@@ -378,6 +380,18 @@ function createEntitlementService({
       });
     } catch (error) {
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+      if (onlineOnly) {
+        if (error?.code === 'APP_OUTDATED' || error?.status === 426) {
+          return {
+            ...deniedEntitlement('app_outdated'),
+            code: 'APP_OUTDATED',
+            min_version: error.minVersion ?? error.payload?.minVersion ?? null,
+            message: error.message,
+          };
+        }
+        if (error?.status === 401) return deniedEntitlement('session_unavailable');
+        return deniedEntitlement('server_validation_failed');
+      }
       if (isNetworkFailure(error) && !reactivate) {
         const restoreError = await restoreOfflineCache(userId);
         if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');

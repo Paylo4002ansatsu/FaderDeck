@@ -202,6 +202,28 @@ test('server does not listen on import, retries an occupied port, and survives m
   };
   Module._load = function loadWithMidiStub(requested, parent, isMain) {
     if (requested === '@julusian/midi') return midiStub;
+    if (requested === './bridge/entitlement-service.cjs') {
+      let startupChecks = 0;
+      return {
+        createEntitlementService: () => ({
+          getEntitlement: async () => {
+            startupChecks += 1;
+            return {
+              allowed: startupChecks <= 2,
+              kind: startupChecks <= 2 ? 'license' : 'none',
+              plan_code: startupChecks <= 2 ? 'solo_30' : undefined,
+              expires_at: '2027-11-26T12:00:00.000Z',
+              server_time: '2026-11-26T12:00:00.000Z',
+              offline_grace_until: '2026-12-01T12:00:00.000Z',
+            };
+          },
+          clearCache: async () => {},
+          startTrial: async () => {},
+          reactivateDevice: async () => {},
+        }),
+        isNetworkFailure: () => false,
+      };
+    }
     return originalLoad.call(this, requested, parent, isMain);
   };
 

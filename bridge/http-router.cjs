@@ -145,6 +145,21 @@ function safeEntitlement(entitlement) {
   };
 }
 
+function isVersionOutdated(current, minimum) {
+  const parse = (value) => {
+    if (typeof value !== 'string') return null;
+    const match = value.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3]), match[4] || ''] : null;
+  };
+  const actual = parse(current);
+  const required = parse(minimum);
+  if (!actual || !required) return false;
+  for (let index = 0; index < 3; index += 1) {
+    if (actual[index] !== required[index]) return actual[index] < required[index];
+  }
+  return Boolean(actual[3]) && !required[3];
+}
+
 function createHttpHandler({
   clientDir,
   getPort,
@@ -176,7 +191,11 @@ function createHttpHandler({
     const supabaseConfigured = supabaseClient.isSupabaseConfigured();
     let session;
     let offlineEntitlement;
+    let minSupportedVersion = null;
     if (supabaseConfigured) {
+      try {
+        minSupportedVersion = await supabaseClient.getMinimumSupportedVersion();
+      } catch {}
       try {
         session = await supabaseClient.getCurrentSession();
       } catch (error) {
@@ -190,7 +209,7 @@ function createHttpHandler({
     const entitlement = offlineEntitlement
       ? safeEntitlement(offlineEntitlement)
       : session
-        ? safeEntitlement(await activeEntitlementService.getEntitlement())
+        ? safeEntitlement(await activeEntitlementService.getEntitlement({ onlineOnly: true }))
         : safeEntitlement(null);
     let trialStatus = null;
 
@@ -212,6 +231,11 @@ function createHttpHandler({
         email: session ? maskEmail(session.user?.email) : null,
       },
       entitlement,
+      app_outdated:
+        entitlement.code === 'APP_OUTDATED' ||
+        isVersionOutdated(supabaseClient.getAppVersion?.(), minSupportedVersion),
+      min_supported_version: minSupportedVersion ?? entitlement.min_version ?? null,
+      current_version: supabaseClient.getAppVersion?.() ?? null,
       supabase_configured: supabaseConfigured,
       trial_available: trialAvailable,
       trial_expired: trialStatus?.expired === true || entitlement.code === 'TRIAL_EXPIRED',
@@ -236,7 +260,7 @@ function createHttpHandler({
   async function requireEntitlement(response) {
     let entitlement;
     try {
-      entitlement = await activeEntitlementService.getEntitlement();
+      entitlement = await activeEntitlementService.getEntitlement({ onlineOnly: true });
     } catch {
       console.error('Não foi possível validar o entitlement antes do acesso MIDI.');
     }

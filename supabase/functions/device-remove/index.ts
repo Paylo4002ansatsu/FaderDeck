@@ -8,12 +8,11 @@ import {
 } from '../_shared/auth.ts';
 
 Deno.serve(async (request: Request): Promise<Response> => {
-  if (request.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed.' }, 405);
-  }
-
   try {
     const { user, supabase } = await authenticateAndCreatePrivilegedClient(request);
+    if (request.method !== 'POST') {
+      return jsonResponse({ error: 'Method not allowed.' }, 405);
+    }
     const body = await readJsonObject(request);
     if (typeof body.machineId !== 'string' || !/^[0-9a-f]{64}$/.test(body.machineId)) {
       throw new HttpError(400, 'machineId must be a SHA-256 hash.');

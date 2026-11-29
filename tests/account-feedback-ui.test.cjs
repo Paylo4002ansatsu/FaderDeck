@@ -61,14 +61,11 @@ test('access page presents split-screen login, signup, reset and authenticated s
   assert.match(html, /FaderDeck — Acesso/);
   assert.match(html, /class="identity-panel"/);
   assert.match(html, /class="access-card"/);
-  assert.match(html, /Seu controlador\.<br \/>Sua licença\./);
-  assert.match(html, /7 dias grátis no cadastro/);
+  assert.match(html, /Seu controlador,<br class="identity-kicker" \/>no seu bolso\./);
+  assert.match(html, /Faça o cadastro e ganhe 7 dias grátis\. Aproveite!/);
   assert.match(html, /Manter conectado neste computador/);
   assert.match(html, /account-password-toggle/);
-  assert.match(
-    html,
-    /data-password-toggle="account-password-confirm"[\s\S]*?aria-controls="account-password-confirm"/,
-  );
+  assert.match(html, /id="account-password-confirm"[\s\S]*?autocomplete="new-password"/);
   assert.match(html, /account-mode-signup/);
   assert.match(html, /account-reset-back/);
   assert.match(html, /account-trial-start/);
@@ -85,8 +82,8 @@ test('Electron main-window access modal renders the redesigned account flows', (
   assert.match(desktopOverlay, /className = 'fdqr-card fdqr-access'/);
   assert.match(desktopOverlay, /className = 'fdqr-identity'/);
   assert.match(desktopOverlay, /className = 'fdqr-account-panel'/);
-  assert.match(desktopOverlay, /Seu controlador\./);
-  assert.match(desktopOverlay, /Sua licença\./);
+  assert.match(desktopOverlay, /identityTitle\.append\('Seu controlador,'/);
+  assert.match(desktopOverlay, /'no seu bolso\.'/);
   assert.match(desktopOverlay, /CONFIRMAR SENHA/);
   assert.match(desktopOverlay, /confirmPasswordToggle\.addEventListener\('click'/);
   assert.match(desktopOverlay, /Esqueci minha senha/);

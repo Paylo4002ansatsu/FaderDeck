@@ -8,18 +8,20 @@ import {
 } from '../_shared/auth.ts';
 
 Deno.serve(async (request: Request): Promise<Response> => {
-  if (request.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed.' }, 405);
-  }
-
   try {
     const { user, supabase } = await authenticateAndCreatePrivilegedClient(request);
+    if (request.method !== 'POST') {
+      return jsonResponse({ error: 'Method not allowed.' }, 405);
+    }
     const body = await readJsonObject(request);
     if (body.device_hash === undefined) {
-      return jsonResponse({
-        pending_device_validation: true,
-        message: 'Trial activation requires validation of this computer.',
-      }, 202);
+      return jsonResponse(
+        {
+          pending_device_validation: true,
+          message: 'Trial activation requires validation of this computer.',
+        },
+        202,
+      );
     }
     const machineId = typeof body.device_hash === 'string' ? body.device_hash.trim() : '';
     const label = typeof body.device_label === 'string' ? body.device_label.trim() : null;

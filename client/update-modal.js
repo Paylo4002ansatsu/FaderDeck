@@ -25,6 +25,18 @@ function showPendingUpdate() {
 }
 
 window.addEventListener('faderdeck:account-status', (event) => {
+  if (event.detail?.app_outdated === true) {
+    const latest = event.detail.min_supported_version || 'atual';
+    addUpdateModal({
+      currentVersion: event.detail.current_version || 'instalada',
+      latestVersion: latest,
+      updateAvailable: true,
+      mandatory: true,
+      releaseUrl: RELEASES_PAGE,
+      releaseNotes: 'Esta versão não é mais suportada.',
+    });
+    return;
+  }
   accountAllowed = isAccountAllowed(event.detail);
   if (!accountAllowed) closeUpdateModal?.(false);
   else showPendingUpdate();
@@ -85,10 +97,11 @@ function formatBytes(bytes) {
 }
 
 function addUpdateModal(status) {
-  if (status.updateAvailable !== true) return;
+  const mandatory = status.mandatory === true;
+  if (status.updateAvailable !== true && !mandatory) return;
   const versionKey = `faderdeck-update-dismissed:${status.latestVersion || ''}`;
   try {
-    if (sessionStorage.getItem(versionKey) === 'true') return;
+    if (!mandatory && sessionStorage.getItem(versionKey) === 'true') return;
   } catch {}
 
   const overlay = document.createElement('div');
@@ -148,7 +161,7 @@ function addUpdateModal(status) {
   dismiss.type = 'button';
   dismiss.textContent = 'Continuar na versão atual';
   dismiss.addEventListener('click', () => closeModal(true));
-  actions.append(dismiss);
+  if (!mandatory) actions.append(dismiss);
 
   dialog.append(heading, title, version);
   const notes = readableNotes(status.releaseNotes);
@@ -254,6 +267,7 @@ function addUpdateModal(status) {
   if (window.faderDeckUpdate) pollDownload();
 
   function closeModal(dismissed) {
+    if (mandatory) return;
     if (dismissed) {
       pendingUpdate = null;
       try {
@@ -269,7 +283,7 @@ function addUpdateModal(status) {
   }
 
   function onKey(event) {
-    if (event.key === 'Escape') closeModal(true);
+    if (event.key === 'Escape' && !mandatory) closeModal(true);
   }
   closeUpdateModal = closeModal;
   document.addEventListener('keydown', onKey);

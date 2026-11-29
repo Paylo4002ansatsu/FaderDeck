@@ -95,6 +95,14 @@ function initialize() {
   layout = layoutPersistence.load(layout);
   layoutInitialized = layout.pages.length > 0;
 
+  initialized = true;
+}
+
+async function activateOperationalBridge() {
+  if (connectionManager) return true;
+  const entitlement = await entitlementService.getEntitlement({ onlineOnly: true });
+  if (entitlement?.allowed !== true) return false;
+
   try {
     midi = require('@julusian/midi');
     midiManager = createMidiManager({ midi, platform: process.platform, broadcast: onMidiInput });
@@ -107,12 +115,10 @@ function initialize() {
       }
     }
   } catch (error) {
-    console.error(
-      '\nNão foi possível carregar @julusian/midi. Rode npm install e confira os pré-requisitos nativos do seu sistema.\n',
-      error.message,
-    );
-    throw error;
+    console.error('Não foi possível carregar @julusian/midi:', error.message);
+    return false;
   }
+
   connectionManager = createWebSocketGateway({
     servers: [server, lanServer],
     getToken: () => TOKEN,
@@ -140,7 +146,19 @@ function initialize() {
     entitlementService,
     pairingLimiter,
   });
-  initialized = true;
+
+  try {
+    const firstLanPort = BASE_LAN_PORT === BASE_PORT && PORT < 65535 ? PORT + 1 : BASE_LAN_PORT;
+    LAN_PORT = await listenWithFallback(lanServer, firstLanPort, LAN_HOST);
+  } catch (error) {
+    connectionManager.terminateAll();
+    connectionManager = null;
+    midiManager.shutdown();
+    midiManager = null;
+    throw error;
+  }
+  console.log(`Entitlement online validado; ponte MIDI/WebSocket ativa (LAN ${LAN_PORT}).`);
+  return true;
 }
 
 function broadcast(payload) {
@@ -199,7 +217,7 @@ const httpHandler = createHttpHandler({
     layoutInitialized = value;
   },
   getMidiManager: () => midiManager,
-  getConnectionStatus: () => connectionManager.getStatus(),
+  getConnectionStatus: () => connectionManager?.getStatus() ?? { remoteClients: 0 },
   networkAddress,
   networkAddresses,
   rotateToken,
@@ -270,30 +288,41 @@ function closeServer(listener) {
 }
 
 async function start(startPort = BASE_PORT, { currentVersion } = {}) {
-  if (server.listening && lanServer.listening) return PORT;
+  if (server.listening) return PORT;
   if (currentVersion !== undefined) updateChecker = createUpdateChecker({ currentVersion });
   initialize();
   const firstPort =
     Number.isInteger(startPort) && startPort >= 0 && startPort <= 65535 ? startPort : BASE_PORT;
   PORT = await listenWithFallback(server, firstPort, HOST);
-  try {
-    const firstLanPort = BASE_LAN_PORT === BASE_PORT && PORT < 65535 ? PORT + 1 : BASE_LAN_PORT;
-    LAN_PORT = await listenWithFallback(lanServer, firstLanPort, LAN_HOST);
-  } catch (error) {
-    await closeServer(server);
-    PORT = BASE_PORT;
-    throw error;
-  }
-
-  const refreshEntitlement = () => {
-    entitlementService.getEntitlement().catch(() => {
-      console.error('Não foi possível revalidar a licença.');
-    });
+  const refreshEntitlement = async () => {
+    try {
+      const entitlement = await entitlementService.getEntitlement({ onlineOnly: true });
+      if (entitlement?.allowed === true) {
+        if (!connectionManager) await activateOperationalBridge();
+      } else if (connectionManager) {
+        connectionManager.terminateAll();
+        connectionManager = null;
+        midiManager?.shutdown();
+        midiManager = null;
+        await closeServer(lanServer);
+      }
+    } catch {
+      console.error('Não foi possível revalidar a licença; a ponte será bloqueada.');
+      if (connectionManager) {
+        connectionManager.terminateAll();
+        connectionManager = null;
+        midiManager?.shutdown();
+        midiManager = null;
+        await closeServer(lanServer);
+      }
+    }
   };
-  refreshEntitlement();
+  await refreshEntitlement();
   entitlementRefreshTimer = setInterval(refreshEntitlement, 30 * 1000);
   entitlementRefreshTimer.unref();
-  console.log(`FaderDeck · ponte local ativa na porta ${PORT}; HTTP LAN na ${LAN_PORT}.`);
+  console.log(
+    `FaderDeck · painel local de autenticação na porta ${PORT}; ponte aguardando entitlement online.`,
+  );
   if (require.main === module) {
     const ip = networkAddress();
     console.log(`Painel HTTP na rede: http://${ip}:${LAN_PORT}/`);
@@ -364,5 +393,7 @@ module.exports = {
   networkAddresses,
   mobileUrl,
   hasMidi: () => Boolean(midiManager?.hasOutput()),
+  isOperational: () => Boolean(connectionManager && lanServer.listening),
+  setAppVersion: (version) => supabaseClient.setAppVersion(version),
   getUpdateStatus: () => updateChecker.checkForUpdate(),
 };
