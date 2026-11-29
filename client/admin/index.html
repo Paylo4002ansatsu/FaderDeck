@@ -87,12 +87,24 @@
           </div>
           <div id="account-password-confirm-wrap" class="account-field" hidden>
             <label for="account-password-confirm">CONFIRMAR SENHA</label>
-            <input
-              id="account-password-confirm"
-              name="password-confirm"
-              type="password"
-              autocomplete="new-password"
-            />
+            <div class="password-input-wrap">
+              <input
+                id="account-password-confirm"
+                name="password-confirm"
+                type="password"
+                autocomplete="new-password"
+              />
+              <button
+                class="password-visibility"
+                type="button"
+                data-password-toggle="account-password-confirm"
+                aria-controls="account-password-confirm"
+                aria-pressed="false"
+                aria-label="Mostrar senha"
+              >
+                Mostrar
+              </button>
+            </div>
           </div>
           <label id="account-remember-wrap" class="remember-toggle">
             <input id="account-remember" type="checkbox" checked />

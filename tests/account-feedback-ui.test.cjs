@@ -65,6 +65,10 @@ test('access page presents split-screen login, signup, reset and authenticated s
   assert.match(html, /7 dias grátis no cadastro/);
   assert.match(html, /Manter conectado neste computador/);
   assert.match(html, /account-password-toggle/);
+  assert.match(
+    html,
+    /data-password-toggle="account-password-confirm"[\s\S]*?aria-controls="account-password-confirm"/,
+  );
   assert.match(html, /account-mode-signup/);
   assert.match(html, /account-reset-back/);
   assert.match(html, /account-trial-start/);
@@ -84,6 +88,7 @@ test('Electron main-window access modal renders the redesigned account flows', (
   assert.match(desktopOverlay, /Seu controlador\./);
   assert.match(desktopOverlay, /Sua licença\./);
   assert.match(desktopOverlay, /CONFIRMAR SENHA/);
+  assert.match(desktopOverlay, /confirmPasswordToggle\.addEventListener\('click'/);
   assert.match(desktopOverlay, /Esqueci minha senha/);
   assert.match(desktopOverlay, /Voltar para o login/);
   assert.match(desktopOverlay, /\/api\/account\/login/);

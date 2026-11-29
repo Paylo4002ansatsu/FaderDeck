@@ -456,7 +456,28 @@
       confirmPassword.type = 'password';
       confirmPassword.name = 'password-confirm';
       confirmPassword.autocomplete = 'new-password';
-      confirmLabel.append(confirmPassword);
+      const confirmPasswordWrap = document.createElement('div');
+      confirmPasswordWrap.className = 'fdqr-password-wrap';
+      confirmPasswordWrap.appendChild(confirmPassword);
+      const confirmPasswordToggle = document.createElement('button');
+      confirmPasswordToggle.className = 'fdqr-password-toggle';
+      confirmPasswordToggle.type = 'button';
+      confirmPasswordToggle.textContent = 'Mostrar';
+      confirmPasswordToggle.setAttribute('aria-controls', confirmPassword.id);
+      confirmPasswordToggle.setAttribute('aria-pressed', 'false');
+      confirmPasswordToggle.setAttribute('aria-label', 'Mostrar senha');
+      confirmPasswordToggle.addEventListener('click', () => {
+        const visible = confirmPassword.type === 'password';
+        confirmPassword.type = visible ? 'text' : 'password';
+        confirmPasswordToggle.textContent = visible ? 'Ocultar' : 'Mostrar';
+        confirmPasswordToggle.setAttribute('aria-pressed', String(visible));
+        confirmPasswordToggle.setAttribute(
+          'aria-label',
+          visible ? 'Ocultar senha' : 'Mostrar senha',
+        );
+      });
+      confirmPasswordWrap.appendChild(confirmPasswordToggle);
+      confirmLabel.append(confirmPasswordWrap);
 
       const codeLabel = document.createElement('label');
       codeLabel.htmlFor = 'fdqr-reset-code';
