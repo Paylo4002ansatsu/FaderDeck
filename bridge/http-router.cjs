@@ -388,6 +388,7 @@ function createHttpHandler({
         pathname === '/api/account/reset-password/confirm' ||
         pathname === '/api/account/devices/remove' ||
         pathname === '/api/account/devices/activate' ||
+        pathname === '/api/account/checkout' ||
         pathname === '/api/account/trial/start' ||
         pathname === '/api/account/logout'
       ) {
@@ -438,6 +439,38 @@ function createHttpHandler({
           }
           await activeEntitlementService.reactivateDevice();
           return sendJson(response, 200, await getAccountStatus());
+        }
+
+        if (pathname === '/api/account/checkout') {
+          const session = await supabaseClient.getCurrentSession();
+          if (!session) {
+            return sendJson(response, 401, {
+              code: 'AUTHENTICATION_REQUIRED',
+              error: 'Entre na sua conta antes de iniciar o checkout.',
+            });
+          }
+          const body = await readBody(request);
+          if (
+            !body ||
+            typeof body !== 'object' ||
+            Array.isArray(body) ||
+            !['solo', 'multi'].includes(body.plan_type)
+          ) {
+            return sendJson(response, 400, { error: 'Escolha um plano Solo ou Multi.' });
+          }
+          try {
+            const checkout = await supabaseClient.invokeEdgeFunction('create-checkout', {
+              plan_type: body.plan_type,
+            });
+            return sendJson(response, 200, checkout);
+          } catch (error) {
+            const status = Number.isInteger(error?.status) ? error.status : 502;
+            return sendJson(response, status, {
+              code: error?.code || 'CHECKOUT_FAILED',
+              error: error?.message || 'Não foi possível criar o link de pagamento.',
+              ...(error?.minVersion ? { minVersion: error.minVersion } : {}),
+            });
+          }
         }
 
         if (pathname === '/api/account/login') {

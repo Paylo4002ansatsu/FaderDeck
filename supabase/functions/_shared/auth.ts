@@ -119,7 +119,7 @@ export async function authenticateRequest(request: Request, minVersion: string):
   return result.user;
 }
 
-function createPrivilegedClient(): SupabaseClient {
+export function createPrivilegedClient(): SupabaseClient {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const secretKey =
     Deno.env.get('SUPABASE_SECRET_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');

@@ -169,3 +169,5 @@ recoveryForm.addEventListener('submit', async (event) => {
 });
 
 processAuthCallback();
+
+export { supabase };

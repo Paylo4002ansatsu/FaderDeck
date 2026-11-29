@@ -18,12 +18,17 @@ test('Supabase setup documents secure configuration and the approved schema migr
     .filter((name) => name.endsWith('.sql'));
   const initialMigrationFile = '20261126013802_initial_commercial_schema.sql';
   const privilegeMigrationFile = '20261126025315_restrict_is_admin_anon_execution.sql';
+  const paymentMigrationFile = '20261129011500_infinitepay_checkout.sql';
   const migration = fs.readFileSync(
     path.join(root, 'supabase/migrations', initialMigrationFile),
     'utf8',
   );
   const privilegeMigration = fs.readFileSync(
     path.join(root, 'supabase/migrations', privilegeMigrationFile),
+    'utf8',
+  );
+  const paymentMigration = fs.readFileSync(
+    path.join(root, 'supabase/migrations', paymentMigrationFile),
     'utf8',
   );
   const functionFiles = fs
@@ -36,10 +41,14 @@ test('Supabase setup documents secure configuration and the approved schema migr
     'SUPABASE_SECRET_KEY',
     'VITE_SUPABASE_URL',
     'VITE_SUPABASE_PUBLISHABLE_KEY',
+    'INFINITEPAY_API_KEY',
+    'INFINITEPAY_HANDLE',
   ]) {
     assert.match(envExample, new RegExp(`^${variable}=.*$`, 'm'));
   }
   assert.match(envExample, /^SUPABASE_SECRET_KEY=$/m);
+  assert.match(envExample, /^INFINITEPAY_API_KEY=$/m);
+  assert.match(envExample, /^INFINITEPAY_HANDLE=$/m);
   assert.match(envExample, /Server-only/);
   assert.match(envExample, /Never expose this variable/);
   assert.match(config, /"enable_signup": false/);
@@ -61,8 +70,11 @@ test('Supabase setup documents secure configuration and the approved schema migr
   assert.match(migrationNotes, /aplicada ao projeto remoto após autorização/i);
   assert.match(functionNotes, /trial-start/);
   assert.match(functionNotes, /license-validate/);
+  assert.match(functionNotes, /create-checkout/);
+  assert.match(functionNotes, /infinitepay-webhook/);
   assert.ok(migrationFiles.includes('20261127000000_device_licensing.sql'));
   assert.ok(migrationFiles.includes(initialMigrationFile));
+  assert.ok(migrationFiles.includes(paymentMigrationFile));
   assert.match(initialMigrationFile, /^\d{14}_initial_commercial_schema\.sql$/);
   assert.match(privilegeMigrationFile, /^\d{14}_restrict_is_admin_anon_execution\.sql$/);
   for (const table of ['customers', 'orders', 'licenses', 'devices', 'trials', 'admin_profiles']) {
@@ -74,13 +86,22 @@ test('Supabase setup documents secure configuration and the approved schema migr
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.is_admin\(\) TO authenticated;/);
   assert.match(migration, /REVOKE ALL PRIVILEGES ON TABLE[\s\S]+FROM anon, authenticated;/);
   assert.match(privilegeMigration, /^REVOKE EXECUTE ON FUNCTION public\.is_admin\(\) FROM anon;$/m);
+  assert.match(paymentMigration, /CREATE TABLE public\.payment_orders/);
+  assert.match(paymentMigration, /ALTER TABLE public\.payment_orders ENABLE ROW LEVEL SECURITY/);
+  assert.match(paymentMigration, /auth\.uid\(\)\) = user_id/);
+  assert.match(
+    paymentMigration,
+    /GRANT EXECUTE ON FUNCTION public\.fulfill_infinitepay_payment[\s\S]+TO service_role/,
+  );
   assert.match(migration, /GRANT SELECT ON TABLE[\s\S]+TO authenticated;/);
   assert.match(migration, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE[\s\S]+TO service_role;/);
   assert.doesNotMatch(migration, /(?:CREATE|GRANT)[\s\S]*?\bTO anon\b/);
   assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL)[^;]* TO authenticated;/);
   assert.deepEqual(functionFiles.sort(), [
     '_shared',
+    'create-checkout',
     'device-remove',
+    'infinitepay-webhook',
     'license-validate',
     'trial-start',
     'trial-status',

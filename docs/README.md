@@ -8,13 +8,14 @@ Esta pasta contém a landing estática do FaderDeck, publicada pela Vercel.
 
 A página apresenta o produto e sua interface real, benefícios, fluxo de configuração, compatibilidade documentada para Windows/macOS, downloads existentes, ofertas comerciais planejadas, perguntas frequentes e informações de rodapé. O Hero recupera a composição visual anterior do modo palco, identificada como ilustração e não como captura real. A captura desktop real está na seção de recursos e mantém sua proporção original; ela mostra explicitamente o estado “SEM PONTE”. Onde faltam capturas adequadas, a página mostra um placeholder dimensionado em 9:19 para o painel no celular.
 
-O teste gratuito de sete dias e a versão completa por R$ 30,00 são apresentados como ofertas planejadas. Não há checkout, ativação, licenciamento ou cadastro implementado nesta etapa; os CTAs informam esse status e não simulam uma compra ou ativação.
+O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. O usuário entra ou cria uma conta com Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada pela Edge Function após a confirmação do webhook via `payment_check` e pela RPC transacional no banco. O retorno do checkout nunca é usado como prova de pagamento.
 
 ## Arquivos
 
 - `index.html`: conteúdo da landing e hrefs existentes de download.
 - `styles.css`: estilo visual, responsividade e fontes locais Inter/IBM Plex Mono.
 - `app.js`: CTA inteligente, seleção de instalador e menu móvel acessível.
+- `checkout.js`: autenticação do portal, criação de checkout pelo Supabase, retorno de pagamento e consulta do status por RLS.
 - `platform-detection.js`: detecção de plataforma e arquitetura, preservada.
 - `assets/product/`: captura real desktop do painel; estado sem ponte indicado no texto alternativo e na legenda. Capturas pendentes estão marcadas por placeholders com proporções indicadas.
 - `guia-midi-windows.html`, `guia-midi-windows.css` e `guia-assets/`: tutorial visual de Windows, folha de estilo externa e capturas associadas.
@@ -35,6 +36,16 @@ Os callbacks de confirmação de e-mail e recuperação de senha usam o cliente
 no `.env` local (veja `.env.example`). A chave publishable/anon é pública e fica
 no bundle do navegador; nunca configure uma chave `secret` ou `service_role`
 com o prefixo `VITE_`.
+
+`INFINITEPAY_API_KEY` e `INFINITEPAY_HANDLE` são secrets somente das Edge
+Functions Supabase. Configure-os pelo Supabase CLI (`supabase secrets set`);
+não os adicione ao `.env` do site, às variáveis `VITE_`, ao renderer Electron ou
+ao Git. O Vite injeta a versão de `package.json` no bundle do portal, enviada no
+cabeçalho `x-app-version` ao iniciar o checkout; publique o site junto com cada
+atualização de versão. Assim, um site antigo não consegue se apresentar como uma
+versão mais nova suportada. Após o pagamento, o botão
+“Já paguei / Atualizar status” consulta `payment_orders` e `licenses` com as
+políticas RLS da própria conta.
 
 O `vercel.json` constrói a página inicial e o guia do Windows a partir de `docs/` e publica `dist/`. No projeto
 Vercel, use a raiz do repositório como diretório do projeto para aplicar essa

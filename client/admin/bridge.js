@@ -105,6 +105,8 @@ function renderAccountStatus(status) {
   const trialButton = document.querySelector('#account-trial-start');
   const logoutButton = document.querySelector('#account-logout');
   const licenseLink = document.querySelector('#account-license-link');
+  const purchaseOptions = document.querySelector('#account-purchase-options');
+  const paymentRefresh = document.querySelector('#account-payment-refresh');
   const gateMessage = document.querySelector('#account-gate-message');
   const authFooter = document.querySelector('#account-auth-footer');
   const loginButton = document.querySelector('#account-login-submit');
@@ -171,6 +173,8 @@ function renderAccountStatus(status) {
   loginButton.disabled = !status.supabase_configured;
   actions.hidden = !authenticated;
   trialButton.hidden = !authenticated || !trialAvailable;
+  purchaseOptions.hidden = !authenticated;
+  paymentRefresh.hidden = !authenticated;
   logoutButton.hidden = !authenticated;
   licenseLink.hidden = !authenticated || allowed || trialAvailable;
 
@@ -593,6 +597,66 @@ document.querySelector('#account-trial-start').addEventListener('click', async (
   } finally {
     button.disabled = false;
     button.textContent = 'Iniciar teste grátis de 7 dias';
+  }
+});
+
+document.querySelectorAll('.account-buy-button').forEach((button) => {
+  button.addEventListener('click', async () => {
+    const buttons = [...document.querySelectorAll('.account-buy-button')];
+    buttons.forEach((item) => (item.disabled = true));
+    const originalText = button.textContent;
+    button.textContent = 'Preparando checkout…';
+    accountMessageElement.textContent = 'Criando um link seguro de pagamento…';
+
+    try {
+      const checkout = await requestJson('/api/account/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan_type: button.dataset.planType }),
+      });
+      const checkoutUrl = new URL(checkout.checkout_url);
+      if (
+        checkoutUrl.protocol !== 'https:' ||
+        !(
+          checkoutUrl.hostname === 'infinitepay.io' ||
+          checkoutUrl.hostname.endsWith('.infinitepay.io')
+        )
+      ) {
+        throw new Error('O provedor retornou um link de checkout inválido.');
+      }
+      const externalLink = document.createElement('a');
+      externalLink.href = checkoutUrl.toString();
+      externalLink.target = '_blank';
+      externalLink.rel = 'noopener noreferrer';
+      externalLink.click();
+      accountMessageElement.textContent =
+        'Checkout aberto no navegador. Depois de pagar, volte aqui e selecione “Já paguei / Atualizar status”.';
+    } catch (error) {
+      accountMessageElement.textContent = error.message;
+    } finally {
+      buttons.forEach((item) => (item.disabled = false));
+      button.textContent = originalText;
+    }
+  });
+});
+
+document.querySelector('#account-payment-refresh').addEventListener('click', async () => {
+  const button = document.querySelector('#account-payment-refresh');
+  button.disabled = true;
+  button.textContent = 'Consultando…';
+  accountMessageElement.textContent = 'Revalidando sua licença com o servidor…';
+  try {
+    const status = await requestJson('/api/account/status');
+    renderAccountStatus(status);
+    accountMessageElement.textContent =
+      status.entitlement?.allowed && status.entitlement.kind === 'license'
+        ? 'Pagamento confirmado. Sua licença está ativa.'
+        : 'Ainda não há uma licença confirmada. Aguarde alguns segundos e atualize novamente.';
+  } catch (error) {
+    accountMessageElement.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Já paguei / Atualizar status';
   }
 });
 

@@ -230,6 +230,67 @@ test('removes a device for the authenticated account and refreshes the status', 
   assert.equal(response.body.entitlement.allowed, true);
 });
 
+test('checkout route requires an authenticated Supabase session', async (t) => {
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => null,
+      invokeEdgeFunction: async () => assert.fail('checkout must not run without a session'),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+
+  const response = await request(fixture, '/api/account/checkout', { plan_type: 'solo' }, 'POST');
+  assert.equal(response.status, 401);
+  assert.equal(response.body.code, 'AUTHENTICATION_REQUIRED');
+});
+
+test('checkout route invokes the authenticated Edge Function with the selected plan', async (t) => {
+  const calls = [];
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name, body) => {
+        calls.push([name, body]);
+        return {
+          checkout_url: 'https://checkout.infinitepay.io/pay/abc',
+          order_nsu: 'FD-test-123',
+        };
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+
+  const response = await request(fixture, '/api/account/checkout', { plan_type: 'multi' }, 'POST');
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [['create-checkout', { plan_type: 'multi' }]]);
+  assert.equal(response.body.checkout_url, 'https://checkout.infinitepay.io/pay/abc');
+  assert.equal(response.body.order_nsu, 'FD-test-123');
+});
+
+test('checkout route preserves APP_OUTDATED from the Supabase Edge Function', async (t) => {
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async () => {
+        throw Object.assign(new Error('Atualize para continuar.'), {
+          status: 426,
+          code: 'APP_OUTDATED',
+          minVersion: '1.0.13',
+        });
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+
+  const response = await request(fixture, '/api/account/checkout', { plan_type: 'solo' }, 'POST');
+  assert.equal(response.status, 426);
+  assert.equal(response.body.code, 'APP_OUTDATED');
+  assert.equal(response.body.minVersion, '1.0.13');
+});
+
 test('rejects invalid device identifiers before invoking the backend', async (t) => {
   const fixture = await createFixture({
     supabaseClient: {

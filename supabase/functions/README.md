@@ -31,6 +31,21 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
 - `device-remove` (POST): revoga o dispositivo informado apenas nas licenças
   pertencentes ao usuário autenticado. Um dispositivo removido só volta a ser
   ativado mediante solicitação explícita, respeitando o limite do plano.
+- `create-checkout` (POST): exige JWT válido e `x-app-version` dentro da versão
+  mínima suportada. Aceita somente `solo` ou `multi`, grava um pedido pendente e
+  cria um link de pagamento único com valores fixos em centavos. O handle e a
+  chave da InfinitePay são lidos exclusivamente dos secrets das Edge Functions.
+- `infinitepay-webhook` (POST): endpoint público da InfinitePay; publique-o com
+  `--no-verify-jwt`. A notificação não é assinada e nunca é prova de pagamento:
+  a função consulta `/payment_check`, exige `success = true`, `paid = true` e
+  compara `amount` (valor original em centavos) com o pedido. `paid_amount` pode
+  incluir taxas de parcelamento e não é usado para a comparação. A RPC
+  `fulfill_infinitepay_payment` atualiza pedido, ordem comercial, licença e
+  trials em uma única transação, com idempotência por `order_nsu`.
+
+Configure `INFINITEPAY_API_KEY` e `INFINITEPAY_HANDLE` via
+`supabase secrets set`; mantenha-os fora do Git, do bundle web e do aplicativo
+desktop. Os testes automatizados substituem `fetch` e não criam links reais.
 
 O desktop revalida o acesso a cada 30 segundos quando possível. Ao reconectar,
 uma revogação pode levar até a próxima revalidação para ser aplicada. A proteção
@@ -57,5 +72,6 @@ Quando este não está disponível, usa-se o endereço MAC ou o nome do computad
 como alternativa; alterações nesses dados podem gerar outro identificador.
 Identificadores enviados pelo cliente não impedem falsificação.
 
-Pagamentos, administração e liberação de licenças continuam fora deste
-incremento. As funções devem ser testadas localmente antes de novas publicações.
+As funções devem ser testadas localmente antes de novas publicações. O fluxo de
+checkout usa a API de produção da InfinitePay, que não oferece sandbox; não
+invoque a criação real de links em testes automatizados.

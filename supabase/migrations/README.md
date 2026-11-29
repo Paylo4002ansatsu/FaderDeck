@@ -9,3 +9,10 @@ e aplicada ao projeto remoto após autorização explícita.
 `EXECUTE` de `anon` na função `public.is_admin()`. Foi criada após uma auditoria
 read-only do ACL remoto e aplicada ao projeto remoto após autorização
 explícita.
+
+`20261129011500_infinitepay_checkout.sql` cria `payment_orders`, permite leitura
+somente do próprio usuário autenticado e reserva escrita ao `service_role`. A
+RPC `fulfill_infinitepay_payment` valida o valor registrado e cria a order e a
+licença de forma atômica, encerrando os trials e tornando notificações
+duplicadas idempotentes. Execute `npm run test:db` antes de aplicar ao projeto
+remoto.

@@ -51,9 +51,17 @@ export default [
     },
   },
   {
-    files: ['docs/auth-callback.js'],
+    files: ['docs/auth-callback.js', 'docs/checkout.js'],
     languageOptions: {
       sourceType: 'module',
+      globals: { ...(globals.browser || {}), __FADERDECK_VERSION__: 'readonly' },
+    },
+  },
+  {
+    files: ['supabase/functions/_shared/**/*.mjs'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.browser, Deno: 'readonly' },
     },
   },
 ];

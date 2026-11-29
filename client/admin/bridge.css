@@ -971,3 +971,41 @@ body {
     font-size: 11px;
   }
 }
+
+.account-purchase-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  width: 100%;
+  margin-top: 7px;
+}
+.account-purchase-options[hidden] {
+  display: none;
+}
+.account-purchase-label {
+  grid-column: 1 / -1;
+  color: #96aaa5;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.account-purchase-options .account-submit {
+  margin-top: 0;
+  font-size: 10px;
+}
+.account-buy-multi {
+  border-color: #73e5d9;
+  background: #1b3835;
+}
+.account-payment-refresh {
+  width: 100%;
+  margin-top: 7px;
+}
+.account-payment-refresh[hidden] {
+  display: none;
+}
+@media (max-width: 540px) {
+  .account-purchase-options {
+    grid-template-columns: 1fr;
+  }
+}
