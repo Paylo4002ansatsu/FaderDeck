@@ -206,7 +206,8 @@ test('server does not listen on import, retries an occupied port, and survives m
       let startupChecks = 0;
       return {
         createEntitlementService: () => ({
-          getEntitlement: async () => {
+          getEntitlement: async (options) => {
+            assert.notEqual(options?.onlineOnly, true);
             startupChecks += 1;
             return {
               allowed: startupChecks <= 2,

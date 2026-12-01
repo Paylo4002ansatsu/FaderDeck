@@ -396,6 +396,31 @@ test('refresh activates an already paid license without reconciling an old pendi
   assert.equal(activated, 1);
 });
 
+test('refresh preserves a paid device-limit response without starting payment reconciliation', async (t) => {
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () => ({
+        allowed: false,
+        kind: 'license',
+        plan_code: 'solo_30',
+        code: 'DEVICE_LIMIT_REACHED',
+      }),
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name) => {
+        assert.equal(name, 'trial-status');
+        return { trial: {}, expired: true };
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.entitlement.code, 'DEVICE_LIMIT_REACHED');
+});
+
 test('refresh does not use offline cache or reconcile after a validation failure', async (t) => {
   const fixture = await createFixture({
     entitlementService: {
@@ -534,6 +559,35 @@ test('account status uses the offline session when token refresh cannot reach Su
   assert.equal(response.body.session.authenticated, true);
   assert.equal(response.body.session.email, 'a***@e***.com');
   assert.equal(response.body.entitlement.allowed, true);
+});
+
+test('a saved session uses the offline entitlement for account status and MIDI selection', async (t) => {
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async (options) => {
+        assert.notEqual(options?.onlineOnly, true);
+        return { allowed: true, kind: 'license', plan_code: 'solo_30', offline: true };
+      },
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user', email: 'alex@example.com' } }),
+      invokeEdgeFunction: async () => assert.fail('offline access must not query trial status'),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const status = await request(fixture, '/api/account/status');
+  assert.equal(status.body.session.authenticated, true);
+  assert.equal(status.body.entitlement.offline, true);
+  assert.equal(status.body.trial_expired, false);
+  const select = await request(
+    fixture,
+    '/api/ports/select',
+    { token: 'bridge-token', outputIndex: 0, inputIndex: -1 },
+    'POST',
+  );
+  assert.equal(select.status, 200);
+  assert.equal(fixture.selectedPortCalls, 1);
 });
 
 test('exposes device limit details and blocks MIDI while the Individual plan is full', async (t) => {
@@ -926,9 +980,11 @@ test('password confirm rejects passwords shorter than 8 characters', async (t) =
 });
 
 test('update status route returns the injected release-check result', async (t) => {
+  let checkOptions;
   const fixture = await createFixture({
     updateChecker: {
-      async checkForUpdate() {
+      async checkForUpdate(options) {
+        checkOptions = options;
         return {
           currentVersion: '1.0.4',
           latestVersion: '1.0.5',
@@ -944,6 +1000,7 @@ test('update status route returns the injected release-check result', async (t) 
   t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
 
   const response = await request(fixture, '/api/app/update-status');
+  assert.deepEqual(checkOptions, { force: true });
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {

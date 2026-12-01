@@ -3,6 +3,20 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.13
+
+### Destaques para você
+
+- Entre com sua licença ativa sem que avisos do teste gratuito bloqueiem o acesso.
+- Continue usando o FaderDeck offline dentro do prazo da sua licença ou teste.
+- Confira a versão instalada no painel e receba o aviso quando houver atualização.
+
+### Correções & Arquitetura
+
+- Restauração da sessão e do acesso offline protegido, respeitando o plano e os dispositivos.
+- Reconciliação online de licenças e correção do fluxo de exibição de atualizações.
+- Testes de inicialização, licença, acesso offline, MIDI e atualização.
+
 ## 1.0.12
 
 ### Destaques para você

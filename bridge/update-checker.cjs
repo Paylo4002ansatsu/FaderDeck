@@ -201,12 +201,12 @@ function createUpdateChecker({
   let cachedAt = 0;
   let pendingCheck = null;
 
-  async function checkForUpdate() {
+  async function checkForUpdate({ force = false } = {}) {
     if (typeof fetchImpl !== 'function') return offlineStatus(currentVersion);
-    if (cachedStatus && now() - cachedAt < cacheTtlMs) return cachedStatus;
     if (pendingCheck) return pendingCheck;
+    if (!force && cachedStatus && now() - cachedAt < cacheTtlMs) return cachedStatus;
 
-    pendingCheck = (async () => {
+    pendingCheck = Promise.resolve().then(async () => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       timeout.unref?.();
@@ -289,11 +289,15 @@ function createUpdateChecker({
         clearTimeout(timeout);
         pendingCheck = null;
       }
-    })();
+    });
 
     const result = await pendingCheck;
-    cachedStatus = result;
-    cachedAt = now();
+    if (result.latestVersion) {
+      cachedStatus = result;
+      cachedAt = now();
+    } else {
+      cachedStatus = null;
+    }
     return result;
   }
 

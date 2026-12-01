@@ -61,9 +61,11 @@ npm run check
 
 Para a recuperação de senha, configure o template de e-mail do Supabase para incluir `{{ .Token }}`. As notas do modal de atualização ficam em `### Destaques para você` no [CHANGELOG.md](CHANGELOG.md). O aplicativo baixa o instalador oficial e o abre: no macOS, arraste o FaderDeck para Aplicativos e substitua a versão anterior; no Windows, siga o instalador.
 
+Ao abrir o painel desktop, o FaderDeck verifica as releases publicadas e avisa quando há uma versão mais recente. A versão instalada aparece discretamente junto ao indicador de conta. Avisos de conta ou licença podem aparecer primeiro; o aviso opcional volta a aparecer na próxima abertura se a atualização não for instalada.
+
 ## Segurança de versão mínima e publicação
 
-As Edge Functions comerciais (`trial-start`, `trial-status`, `license-validate` e `device-remove`) exigem `x-app-version` e JWT Supabase válido. A migration `20261129000000_minimum_supported_app_version.sql` cria `public.app_config`; sua leitura é pública e somente `service_role` pode escrever. A política bloqueia builds abaixo de `min_supported_version` com HTTP 426 (`APP_OUTDATED`). O cliente Electron envia a versão retornada por `app.getVersion()` e só habilita MIDI, WebSocket e acesso LAN depois de validar sessão e licença/trial online. Falha de rede não transforma cache offline em autorização de inicialização.
+As Edge Functions comerciais (`trial-start`, `trial-status`, `license-validate` e `device-remove`) exigem `x-app-version` e JWT Supabase válido. A migration `20261129000000_minimum_supported_app_version.sql` cria `public.app_config`; sua leitura é pública e somente `service_role` pode escrever. A política bloqueia builds abaixo de `min_supported_version` com HTTP 426 (`APP_OUTDATED`). O cliente Electron envia a versão retornada por `app.getVersion()` e habilita MIDI, WebSocket e acesso LAN após validação online ou dentro da janela offline armazenada com segurança para a conta e o computador. Uma rejeição explícita do servidor invalida o acesso armazenado.
 
 ### Checklist para elevar `min_supported_version`
 

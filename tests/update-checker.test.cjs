@@ -60,6 +60,54 @@ function makeChecker({ platform = 'darwin', release, fetchImpl, timeoutMs = 4000
   });
 }
 
+test('retries a failed update check instead of caching an offline result', async () => {
+  let attempts = 0;
+  const checker = createUpdateChecker({
+    currentVersion: '1.0.4',
+    fetchImpl: () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('Rede indisponível');
+      return Promise.resolve(response({ tag_name: '1.0.5', assets: [] }));
+    },
+  });
+  assert.equal((await checker.checkForUpdate()).updateAvailable, false);
+  assert.equal((await checker.checkForUpdate()).updateAvailable, true);
+  assert.equal(attempts, 2);
+});
+
+test('a forced check refreshes a cached result when the panel reopens', async () => {
+  let latest = '1.0.4';
+  let attempts = 0;
+  const checker = createUpdateChecker({
+    currentVersion: '1.0.4',
+    fetchImpl: async () => {
+      attempts += 1;
+      return response({ tag_name: latest, assets: [] });
+    },
+  });
+  assert.equal((await checker.checkForUpdate()).updateAvailable, false);
+  latest = '1.0.5';
+  assert.equal((await checker.checkForUpdate()).updateAvailable, false);
+  assert.equal((await checker.checkForUpdate({ force: true })).updateAvailable, true);
+  assert.equal(attempts, 2);
+});
+
+test('a failed forced check does not retain an older cached release', async () => {
+  let attempts = 0;
+  const checker = createUpdateChecker({
+    currentVersion: '1.0.4',
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 2) throw new Error('Rede indisponível');
+      return response({ tag_name: attempts === 1 ? '1.0.4' : '1.0.5', assets: [] });
+    },
+  });
+  assert.equal((await checker.checkForUpdate()).updateAvailable, false);
+  assert.equal((await checker.checkForUpdate({ force: true })).latestVersion, null);
+  assert.equal((await checker.checkForUpdate()).updateAvailable, true);
+  assert.equal(attempts, 3);
+});
+
 test('compares released versions including prefix v and prerelease tags', () => {
   assert.equal(compareVersions('1.0.5', '1.0.4'), 1);
   assert.equal(compareVersions('1.0.4', 'v1.0.5'), -1);

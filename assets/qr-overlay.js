@@ -35,6 +35,7 @@
   .fdqr-status.ok{color:#2fe0c0;font-weight:700}
   #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
   #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
+  #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
   #fd-account-status .fd-account-error{color:#ffb8a8}
   .fdqr-access{text-align:left}
   .fdqr-access h2{margin-bottom:8px}
@@ -215,6 +216,14 @@
     const label = document.createElement('span');
     label.textContent = accountStatusText(status);
     indicator.appendChild(label);
+
+    if (typeof window.__fdDesktopVersion === 'string' && window.__fdDesktopVersion) {
+      const version = document.createElement('span');
+      version.className = 'fd-app-version';
+      version.textContent = `v${window.__fdDesktopVersion}`;
+      version.setAttribute('aria-label', `Versão do FaderDeck ${window.__fdDesktopVersion}`);
+      indicator.appendChild(version);
+    }
 
     if (status?.session?.authenticated) {
       const logout = document.createElement('button');
@@ -945,10 +954,14 @@
         });
         row.appendChild(purchase);
       }
+      accountPanel.appendChild(row);
+    }
+
+    if (status?.session?.authenticated && status.entitlement?.allowed !== true) {
       const refresh = document.createElement('button');
-      refresh.className = 'fdqr-act';
+      refresh.className = 'fdqr-reset-link';
       refresh.type = 'button';
-      refresh.textContent = 'Atualizar licença / Já paguei';
+      refresh.textContent = 'Já assinei / Atualizar licença';
       refresh.addEventListener('click', async () => {
         refresh.disabled = true;
         message.hidden = false;
@@ -962,7 +975,12 @@
           if (nextStatus.entitlement?.allowed && nextStatus.entitlement.kind === 'license') {
             close();
           } else {
-            showAccess(nextStatus, 'Pagamento ainda não confirmado. Tente novamente.');
+            showAccess(
+              nextStatus,
+              nextStatus.entitlement?.kind === 'license'
+                ? nextStatus.entitlement.message || 'Não foi possível ativar esta licença.'
+                : 'Pagamento ainda não confirmado. Tente novamente.',
+            );
           }
         } catch (error) {
           message.textContent = error.message;
@@ -970,8 +988,7 @@
           refresh.disabled = false;
         }
       });
-      row.appendChild(refresh);
-      accountPanel.appendChild(row);
+      accountPanel.appendChild(refresh);
     }
 
     if (status?.session?.authenticated) {
@@ -1054,6 +1071,7 @@
     opening = true;
     try {
       const account = await getAccountStatus(true);
+      if (account?.app_outdated === true) return;
       if (account?.entitlement?.allowed !== true) {
         if (!modal) {
           showAccess(
@@ -1202,7 +1220,7 @@
   window.__fdGetAccountStatus = getAccountStatus;
   window.__fdAccountOverlayBusy = () => opening || !!modal;
   getAccountStatus().then((status) => {
-    if (!modal && status?.entitlement?.allowed !== true) {
+    if (!modal && status?.app_outdated !== true && status?.entitlement?.allowed !== true) {
       showAccess(
         status,
         status ? '' : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',

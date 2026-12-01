@@ -71,6 +71,7 @@ const entitlementService = createEntitlementService({
   storage: secureStorage,
   shouldPersistSession: supabaseClient.shouldPersistSession,
   refreshSession: supabaseClient.refreshCurrentSession,
+  getSavedSession: supabaseClient.getSavedSession,
 });
 let updateChecker = createUpdateChecker();
 const loginLimiter = createLoginAttemptLimiter();
@@ -99,10 +100,10 @@ function initialize() {
   initialized = true;
 }
 
-async function activateOperationalBridge() {
+async function activateOperationalBridge({ onlineOnly = false } = {}) {
   if (operationalActivation) return operationalActivation;
   if (connectionManager) return true;
-  operationalActivation = startOperationalBridge();
+  operationalActivation = startOperationalBridge({ onlineOnly });
   try {
     return await operationalActivation;
   } finally {
@@ -110,8 +111,8 @@ async function activateOperationalBridge() {
   }
 }
 
-async function startOperationalBridge() {
-  const entitlement = await entitlementService.getEntitlement({ onlineOnly: true });
+async function startOperationalBridge({ onlineOnly }) {
+  const entitlement = await entitlementService.getEntitlement({ onlineOnly });
   if (entitlement?.allowed !== true) return false;
 
   try {
@@ -168,7 +169,7 @@ async function startOperationalBridge() {
     midiManager = null;
     throw error;
   }
-  console.log(`Entitlement online validado; ponte MIDI/WebSocket ativa (LAN ${LAN_PORT}).`);
+  console.log(`Acesso validado; ponte MIDI/WebSocket ativa (LAN ${LAN_PORT}).`);
   return true;
 }
 
@@ -239,7 +240,7 @@ const httpHandler = createHttpHandler({
   supabaseClient,
   loginLimiter,
   pairingLimiter,
-  updateChecker: { checkForUpdate: () => updateChecker.checkForUpdate() },
+  updateChecker: { checkForUpdate: (options) => updateChecker.checkForUpdate(options) },
 });
 const server = http.createServer(httpHandler);
 server.on('error', logServerError);
@@ -308,7 +309,7 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
   PORT = await listenWithFallback(server, firstPort, HOST);
   const refreshEntitlement = async () => {
     try {
-      const entitlement = await entitlementService.getEntitlement({ onlineOnly: true });
+      const entitlement = await entitlementService.getEntitlement();
       if (entitlement?.allowed === true) {
         if (!connectionManager) await activateOperationalBridge();
       } else if (connectionManager) {
@@ -333,7 +334,7 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
   entitlementRefreshTimer = setInterval(refreshEntitlement, 30 * 1000);
   entitlementRefreshTimer.unref();
   console.log(
-    `FaderDeck · painel local de autenticação na porta ${PORT}; ponte aguardando entitlement online.`,
+    `FaderDeck · painel local de autenticação na porta ${PORT}; ponte aguardando acesso válido.`,
   );
   if (require.main === module) {
     const ip = networkAddress();

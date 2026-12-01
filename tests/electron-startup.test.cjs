@@ -59,12 +59,18 @@ async function startMain(dataDir, platform) {
         on: () => {},
         setWindowOpenHandler: () => {},
         getURL: () => 'http://127.0.0.1:8787/',
-        executeJavaScript: async (script) => calls.scripts.push(script),
+        executeJavaScript: async (script) => {
+          calls.scripts.push(script);
+          if (script.includes('window.__fdUpdateCheckPending')) return calls.updateBusy;
+        },
       };
     }
     on() {}
     isDestroyed() {
       return false;
+    }
+    isVisible() {
+      return true;
     }
     show() {}
     focus() {}
@@ -142,6 +148,9 @@ test('fresh installations start without migration dialogs or automatic QR popups
     const calls = await startMain(dataDir, platform);
     assert.equal(calls.starts, 1);
     assert.equal(calls.windows, 1);
+    assert.ok(
+      calls.scripts.some((script) => script.includes('window.__fdDesktopVersion = "1.0.10";')),
+    );
     assert.equal(
       fs.readFileSync(path.join(dataDir, '.faderdeck-token'), 'utf8'),
       'new-pairing-token',
@@ -152,6 +161,24 @@ test('fresh installations start without migration dialogs or automatic QR popups
     assert.equal(
       calls.scripts.some((script) => script.includes('window.__fdShowQr &&')),
       false,
+    );
+  }
+});
+
+test('automatic QR does not cover a pending or visible update', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-update-qr-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  for (const updateBusy of [true, false]) {
+    const dataDir = path.join(directory, String(updateBusy));
+    fs.mkdirSync(dataDir);
+    fs.writeFileSync(path.join(dataDir, '.faderdeck-token'), 'token');
+    const calls = await startMain(dataDir, 'darwin');
+    calls.updateBusy = updateBusy;
+    calls.timeouts[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      calls.scripts.some((script) => script.includes('window.__fdShowQr &&')),
+      !updateBusy,
     );
   }
 });

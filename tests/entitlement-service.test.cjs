@@ -242,6 +242,30 @@ test('does not restore access if validation finishes after the cache is cleared'
   assert.equal((await service.getCachedEntitlement()).allowed, false);
 });
 
+test('simultaneous validations do not incorrectly deny an active paid license', async () => {
+  let finishValidation;
+  const gate = new Promise((resolve) => {
+    finishValidation = resolve;
+  });
+  let calls = 0;
+  const service = createEntitlementService({
+    getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
+    validateLicense: async () => {
+      calls += 1;
+      if (calls === 1) await gate;
+      return validEntitlement({ kind: 'license', expires_at: null });
+    },
+    getDeviceHash: () => 'stable-device-hash',
+    monotonicNow: () => 1000,
+  });
+  const first = service.getEntitlement();
+  const second = service.getEntitlement();
+  finishValidation();
+  assert.equal((await first).allowed, true);
+  assert.equal((await second).allowed, true);
+  assert.equal(calls, 2);
+});
+
 test('denies offline use after the entitlement expires even if grace remains', async () => {
   let connected = true;
   let monotonicTime = 5000;
@@ -388,6 +412,71 @@ test('a different account cannot inherit an offline entitlement', async () => {
   assert.equal(saved.size, 0);
 });
 
+test('a persisted snapshot cannot restore access without its matching saved session', async () => {
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  let offline = false;
+  let savedSession = { user: { id: 'user' } };
+  const options = {
+    storage,
+    wallNow: () => 1000000,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getSavedSession: async () => savedSession,
+    getSession: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return { access_token: 'token', user: { id: 'user' } };
+    },
+    validateLicense: async () => validEntitlement({ kind: 'license', expires_at: null }),
+  };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  offline = true;
+  savedSession = null;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+  savedSession = { user: { id: 'other-user' } };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+});
+
+test('rejects a tampered offline snapshot and signs a valid legacy snapshot', async () => {
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  let offline = false;
+  const options = {
+    storage,
+    wallNow: () => 1000000,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getSession: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return { access_token: 'token', user: { id: 'user' } };
+    },
+    validateLicense: async () => validEntitlement({ kind: 'license', expires_at: null }),
+  };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  const cacheKey = 'faderdeck-offline-entitlement-v2';
+  const signingKey = 'faderdeck-offline-signing-key-v1';
+  const legacy = JSON.parse(saved.get(cacheKey));
+  delete legacy.signature;
+  saved.set(cacheKey, JSON.stringify(legacy));
+  saved.delete(signingKey);
+  offline = true;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  const signed = JSON.parse(saved.get(cacheKey));
+  assert.match(signed.signature, /^[0-9a-f]{64}$/);
+  signed.email = 'altered@example.invalid';
+  saved.set(cacheKey, JSON.stringify(signed));
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+  assert.equal(saved.size, 0);
+});
+
 test('persisted offline grace expires at 72 hours after restart', async () => {
   const saved = new Map();
   const storage = {
@@ -455,7 +544,7 @@ for (const plan of ['solo_30', 'multi_50']) {
         }),
     };
     assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
-    const snapshot = JSON.parse([...saved.values()][0]);
+    const snapshot = JSON.parse(saved.get('faderdeck-offline-entitlement-v2'));
     assert.equal(snapshot.licenseStatus, plan === 'solo_30' ? 'solo' : 'multi');
     assert.equal(snapshot.machineId, 'a'.repeat(64));
     assert.equal(Date.parse(snapshot.sessionValidUntil) - now, 15 * DAY_IN_MILLISECONDS);
@@ -496,7 +585,7 @@ test('trial permits at most 24 hours offline and never beyond trial expiry', asy
       }),
   };
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
-  const initialSnapshot = JSON.parse([...saved.values()][0]);
+  const initialSnapshot = JSON.parse(saved.get('faderdeck-offline-entitlement-v2'));
   assert.equal(initialSnapshot.licenseStatus, 'trial');
   assert.equal(Date.parse(initialSnapshot.trialExpiresAt), start + 7 * DAY_IN_MILLISECONDS);
   assert.equal(Date.parse(initialSnapshot.sessionValidUntil) - now, DAY_IN_MILLISECONDS);
@@ -516,7 +605,7 @@ test('trial permits at most 24 hours offline and never beyond trial expiry', asy
   const expired = await createEntitlementService(options).getEntitlement();
   assert.equal(expired.allowed, false);
   assert.equal(expired.code, 'TRIAL_EXPIRED');
-  assert.equal(JSON.parse([...saved.values()][0]).licenseStatus, 'expired');
+  assert.equal(JSON.parse(saved.get('faderdeck-offline-entitlement-v2')).licenseStatus, 'expired');
   assert.equal((await createEntitlementService(options).getEntitlement()).code, 'TRIAL_EXPIRED');
 });
 
@@ -552,7 +641,7 @@ test('a confirmed license replaces an expired trial in memory and secure storage
   now += 2000;
   offline = true;
   assert.equal((await service.getEntitlement()).code, 'TRIAL_EXPIRED');
-  assert.equal(JSON.parse([...saved.values()][0]).licenseStatus, 'expired');
+  assert.equal(JSON.parse(saved.get('faderdeck-offline-entitlement-v2')).licenseStatus, 'expired');
 
   offline = false;
   userId = 'paid-user';
@@ -565,7 +654,7 @@ test('a confirmed license replaces an expired trial in memory and secure storage
   });
   assert.equal((await service.getEntitlement()).allowed, true);
   assert.equal((await service.getCachedEntitlement()).kind, 'license');
-  const snapshot = JSON.parse([...saved.values()][0]);
+  const snapshot = JSON.parse(saved.get('faderdeck-offline-entitlement-v2'));
   assert.equal(snapshot.userId, 'paid-user');
   assert.equal(snapshot.licenseStatus, 'solo');
   assert.equal(snapshot.trialExpiresAt, null);

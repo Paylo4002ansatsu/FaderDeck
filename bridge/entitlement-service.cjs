@@ -1,11 +1,14 @@
 'use strict';
 
+const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const { generateDeviceHash, getDeviceHash, getMachineName } = require('./machine-id.cjs');
 const { getCurrentSession, invokeEdgeFunction } = require('./supabase-client.cjs');
+const { createSerialQueue } = require('../server-utils.cjs');
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const MAX_GRACE_IN_MILLISECONDS = 15 * DAY_IN_MILLISECONDS;
 const OFFLINE_CACHE_KEY = 'faderdeck-offline-entitlement-v2';
+const OFFLINE_SIGNING_KEY = 'faderdeck-offline-signing-key-v1';
 
 function deniedEntitlement(reason) {
   const message =
@@ -131,6 +134,7 @@ function createEntitlementService({
   storage,
   shouldPersistSession = () => true,
   refreshSession,
+  getSavedSession,
 } = {}) {
   let cached = null;
   let deviceHash;
@@ -139,16 +143,61 @@ function createEntitlementService({
   let cacheGeneration = 0;
   let sessionRefreshed = false;
 
+  async function getSigningKey(create = false) {
+    let key = await storage.getItem(OFFLINE_SIGNING_KEY);
+    if (key === null && create) {
+      key = randomBytes(32).toString('hex');
+      await storage.setItem(OFFLINE_SIGNING_KEY, key);
+    }
+    if (key !== null && !/^[0-9a-f]{64}$/.test(key))
+      throw new Error('Chave de integridade offline inválida.');
+    return key;
+  }
+
+  function snapshotSignature(snapshot, key) {
+    return createHmac('sha256', Buffer.from(key, 'hex'))
+      .update(JSON.stringify(snapshot))
+      .digest('hex');
+  }
+
+  async function removeOfflineCache() {
+    await storage.removeItem(OFFLINE_CACHE_KEY);
+    await storage.removeItem(OFFLINE_SIGNING_KEY);
+  }
+
   async function restoreOfflineCache(expectedUserId) {
     if (cached) return;
     if (!storage || !shouldPersistSession()) return;
+    const generation = cacheGeneration;
     let snapshot;
     try {
+      if (getSavedSession) {
+        const savedSession = await getSavedSession();
+        if (!savedSession?.user?.id) return;
+        if (expectedUserId && savedSession.user.id !== expectedUserId) return;
+        expectedUserId = savedSession.user.id;
+      }
       const saved = await storage.getItem(OFFLINE_CACHE_KEY);
       if (!saved) return;
       snapshot = JSON.parse(saved);
+      const { signature, ...contents } = snapshot;
+      const key = await getSigningKey();
+      if (
+        (key &&
+          (typeof signature !== 'string' ||
+            !/^[0-9a-f]{64}$/.test(signature) ||
+            !timingSafeEqual(
+              Buffer.from(signature, 'hex'),
+              Buffer.from(snapshotSignature(contents, key), 'hex'),
+            ))) ||
+        (!key && signature !== undefined)
+      ) {
+        await removeOfflineCache();
+        console.error('A integridade do acesso offline não pôde ser verificada.');
+        return;
+      }
       if (expectedUserId && snapshot.userId !== expectedUserId) {
-        await storage.removeItem(OFFLINE_CACHE_KEY);
+        await removeOfflineCache();
         return;
       }
       const entitlement = normalizeEntitlement(snapshot.entitlement);
@@ -167,7 +216,7 @@ function createEntitlementService({
         entitlement?.expires_at !== null &&
         Date.parse(entitlement?.server_time) + elapsed >= Date.parse(entitlement?.expires_at);
       if (Number.isFinite(lastSeen) && now + 60000 < lastSeen) {
-        await storage.removeItem(OFFLINE_CACHE_KEY);
+        await removeOfflineCache();
         return 'offline_clock_invalid';
       }
       if (
@@ -187,9 +236,10 @@ function createEntitlementService({
         !Number.isFinite(elapsed) ||
         elapsed >= MAX_GRACE_IN_MILLISECONDS
       ) {
-        await storage.removeItem(OFFLINE_CACHE_KEY);
+        await removeOfflineCache();
         return;
       }
+      if (generation !== cacheGeneration) return;
       cached = {
         userId: snapshot.userId,
         email: typeof snapshot.email === 'string' ? snapshot.email : null,
@@ -202,7 +252,13 @@ function createEntitlementService({
         graceUntil: Date.parse(entitlement.offline_grace_until),
         expiresAt: entitlement.expires_at === null ? null : Date.parse(entitlement.expires_at),
       };
+      if (!key) await saveOfflineCache();
+      if (generation !== cacheGeneration) {
+        cached = null;
+        await removeOfflineCache();
+      }
     } catch {
+      cached = null;
       console.error('Não foi possível restaurar o acesso offline.');
     }
   }
@@ -249,27 +305,29 @@ function createEntitlementService({
   async function saveOfflineCache() {
     if (!storage || !cached?.entitlement.allowed || !shouldPersistSession()) return;
     const entitlement = cached.entitlement;
+    const snapshot = {
+      userId: cached.userId,
+      email: cached.email,
+      machineId: deviceHash ?? resolveDeviceHash(),
+      licenseStatus: cached.expired
+        ? 'expired'
+        : entitlement.kind === 'trial'
+          ? 'trial'
+          : entitlement.plan_code === 'solo_30'
+            ? 'solo'
+            : 'multi',
+      trialExpiresAt: entitlement.kind === 'trial' ? entitlement.expires_at : null,
+      lastOnlineVerifiedAt: new Date(cached.requestStartedWall).toISOString(),
+      sessionValidUntil: new Date(
+        cached.requestStartedWall + cached.graceUntil - cached.serverTime,
+      ).toISOString(),
+      lastSeenClockAt: new Date(cached.lastSeen).toISOString(),
+      entitlement,
+    };
+    const key = await getSigningKey(true);
     await storage.setItem(
       OFFLINE_CACHE_KEY,
-      JSON.stringify({
-        userId: cached.userId,
-        email: cached.email,
-        machineId: deviceHash ?? resolveDeviceHash(),
-        licenseStatus: cached.expired
-          ? 'expired'
-          : entitlement.kind === 'trial'
-            ? 'trial'
-            : entitlement.plan_code === 'solo_30'
-              ? 'solo'
-              : 'multi',
-        trialExpiresAt: entitlement.kind === 'trial' ? entitlement.expires_at : null,
-        lastOnlineVerifiedAt: new Date(cached.requestStartedWall).toISOString(),
-        sessionValidUntil: new Date(
-          cached.requestStartedWall + cached.graceUntil - cached.serverTime,
-        ).toISOString(),
-        lastSeenClockAt: new Date(cached.lastSeen).toISOString(),
-        entitlement,
-      }),
+      JSON.stringify({ ...snapshot, signature: snapshotSignature(snapshot, key) }),
     );
   }
 
@@ -309,7 +367,7 @@ function createEntitlementService({
     };
   }
 
-  async function getEntitlement({ reactivate = false, onlineOnly = false } = {}) {
+  async function validateEntitlement({ reactivate = false, onlineOnly = false } = {}) {
     const sequence = ++validationSequence;
     let session;
     try {
@@ -321,7 +379,7 @@ function createEntitlementService({
         const restoreError = await restoreOfflineCache();
         if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
         return cached
-          ? await observeClock(cached.userId)
+          ? { ...(await observeClock(cached.userId)), offline: true }
           : deniedEntitlement(restoreError || 'offline_unavailable');
       }
       await clearCache();
@@ -335,7 +393,7 @@ function createEntitlementService({
       return deniedEntitlement('not_authenticated');
     }
     if (storage && !shouldPersistSession()) {
-      await storage.removeItem(OFFLINE_CACHE_KEY);
+      await removeOfflineCache();
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
     }
     if (refreshSession && !sessionRefreshed) {
@@ -352,8 +410,9 @@ function createEntitlementService({
         if (onlineOnly) return deniedEntitlement('session_unavailable');
         if (isNetworkFailure(error) && !reactivate) {
           const restoreError = await restoreOfflineCache(userId);
+          if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
           return cached
-            ? await observeClock(userId)
+            ? { ...(await observeClock(userId)), offline: true }
             : deniedEntitlement(restoreError || 'offline_unavailable');
         }
         await clearCache();
@@ -362,7 +421,7 @@ function createEntitlementService({
     }
     if (cached && cached.userId !== userId) {
       cached = null;
-      if (storage) await storage.removeItem(OFFLINE_CACHE_KEY);
+      if (storage) await removeOfflineCache();
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
     }
 
@@ -386,15 +445,16 @@ function createEntitlementService({
       });
     } catch (error) {
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+      if (error?.code === 'APP_OUTDATED' || error?.status === 426) {
+        await clearCache();
+        return {
+          ...deniedEntitlement('app_outdated'),
+          code: 'APP_OUTDATED',
+          min_version: error.minVersion ?? error.payload?.minVersion ?? null,
+          message: error.message,
+        };
+      }
       if (onlineOnly) {
-        if (error?.code === 'APP_OUTDATED' || error?.status === 426) {
-          return {
-            ...deniedEntitlement('app_outdated'),
-            code: 'APP_OUTDATED',
-            min_version: error.minVersion ?? error.payload?.minVersion ?? null,
-            message: error.message,
-          };
-        }
         if (error?.status === 401) return deniedEntitlement('session_unavailable');
         return deniedEntitlement('server_validation_failed');
       }
@@ -402,7 +462,7 @@ function createEntitlementService({
         const restoreError = await restoreOfflineCache(userId);
         if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
         return cached
-          ? observeClock(userId)
+          ? { ...(await observeClock(userId)), offline: true }
           : deniedEntitlement(restoreError || 'offline_unavailable');
       }
       await clearCache();
@@ -438,16 +498,28 @@ function createEntitlementService({
         if (entitlement.allowed && shouldPersistSession()) {
           await saveOfflineCache();
         } else {
-          await storage.removeItem(OFFLINE_CACHE_KEY);
+          await removeOfflineCache();
         }
       } catch {
         console.error('Não foi possível salvar o acesso offline.');
         await clearCache();
         return deniedEntitlement('offline_storage_failed');
       }
-      if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+      if (sequence !== validationSequence) {
+        await removeOfflineCache();
+        return deniedEntitlement('validation_superseded');
+      }
     }
     return observeClock(userId);
+  }
+
+  const queueValidation = createSerialQueue((options, generation) =>
+    generation === cacheGeneration
+      ? validateEntitlement(options)
+      : deniedEntitlement('validation_superseded'),
+  );
+  function getEntitlement(options) {
+    return queueValidation(options, cacheGeneration);
   }
 
   async function clearCache() {
@@ -456,7 +528,7 @@ function createEntitlementService({
     cached = null;
     sessionRefreshed = false;
     if (storage) {
-      await storage.removeItem(OFFLINE_CACHE_KEY);
+      await removeOfflineCache();
       await storage.removeItem('faderdeck-offline-entitlement-v1');
     }
   }

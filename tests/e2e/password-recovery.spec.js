@@ -38,7 +38,7 @@ test('desktop device limit allows removal and activates the new computer', async
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Fazer upgrade (R$ 50)' })).toHaveAttribute(
     'href',
-    'https://fader-deck.vercel.app',
+    'https://faderdeck.com.br',
   );
   await page.getByRole('button', { name: 'Remover dispositivo' }).click();
   await expect(page.getByText('Sua licença está ativa.')).toBeVisible();

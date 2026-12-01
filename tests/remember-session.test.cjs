@@ -5,6 +5,8 @@ const test = require('node:test');
 const {
   configureAuthStorage,
   getSupabaseClient,
+  getSavedSession,
+  invokeEdgeFunction,
   signInWithEmailAndPassword,
   signOut,
 } = require('../bridge/supabase-client.cjs');
@@ -29,6 +31,25 @@ test('remember choice controls whether the auth session is saved to secure stora
   await signInWithEmailAndPassword('user@example.invalid', 'password', true);
   await auth.storage.setItem(auth.storageKey, 'remembered-session');
   assert.equal(saved.get(auth.storageKey), 'remembered-session');
+  await assert.rejects(getSavedSession(), /sessão salva está inválida/i);
+  await auth.storage.setItem(
+    auth.storageKey,
+    JSON.stringify({
+      access_token: 'access',
+      refresh_token: 'refresh',
+      user: { id: 'user' },
+    }),
+  );
+  assert.equal((await getSavedSession()).user.id, 'user');
+  const offline = Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+  auth.getSession = async () => ({
+    data: { session: { access_token: 'token' } },
+    error: null,
+  });
+  auth.getUser = async () => ({ data: { user: null }, error: offline });
+  await assert.rejects(invokeEdgeFunction('license-validate'), (error) => error === offline);
+  auth.getSession = async () => ({ data: { session: null }, error: offline });
+  await assert.rejects(invokeEdgeFunction('license-validate'), (error) => error === offline);
   auth.signOut = async () => ({ error: new Error('offline') });
   await assert.rejects(signOut(), /offline/);
   assert.equal(saved.size, 0);

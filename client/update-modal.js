@@ -5,7 +5,9 @@ let pendingUpdate = null;
 let accountAllowed = false;
 let accountCheckComplete = false;
 let updateOverlay = null;
+let updateMandatory = false;
 let closeUpdateModal = null;
+window.__fdUpdateCheckPending = true;
 
 function isAccountAllowed(status) {
   return status?.session?.authenticated === true && status.entitlement?.allowed === true;
@@ -26,6 +28,8 @@ function showPendingUpdate() {
 
 window.addEventListener('faderdeck:account-status', (event) => {
   if (event.detail?.app_outdated === true) {
+    if (updateOverlay && updateMandatory) return;
+    if (updateOverlay) closeUpdateModal?.(false, true);
     const latest = event.detail.min_supported_version || 'atual';
     addUpdateModal({
       currentVersion: event.detail.current_version || 'instalada',
@@ -37,6 +41,7 @@ window.addEventListener('faderdeck:account-status', (event) => {
     });
     return;
   }
+  accountCheckComplete = true;
   accountAllowed = isAccountAllowed(event.detail);
   if (!accountAllowed) closeUpdateModal?.(false);
   else showPendingUpdate();
@@ -99,14 +104,11 @@ function formatBytes(bytes) {
 function addUpdateModal(status) {
   const mandatory = status.mandatory === true;
   if (status.updateAvailable !== true && !mandatory) return;
-  const versionKey = `faderdeck-update-dismissed:${status.latestVersion || ''}`;
-  try {
-    if (!mandatory && sessionStorage.getItem(versionKey) === 'true') return;
-  } catch {}
 
   const overlay = document.createElement('div');
   overlay.className = 'fd-update-overlay';
   updateOverlay = overlay;
+  updateMandatory = mandatory;
 
   const dialog = document.createElement('section');
   dialog.className = 'fd-update-dialog';
@@ -266,19 +268,15 @@ function addUpdateModal(status) {
   });
   if (window.faderDeckUpdate) pollDownload();
 
-  function closeModal(dismissed) {
-    if (mandatory) return;
-    if (dismissed) {
-      pendingUpdate = null;
-      try {
-        sessionStorage.setItem(versionKey, 'true');
-      } catch {}
-    }
+  function closeModal(dismissed, force = false) {
+    if (mandatory && !force) return;
+    if (dismissed) pendingUpdate = null;
     overlay.remove();
     document.body.classList.remove('fd-update-open');
     document.removeEventListener('keydown', onKey);
     if (pollTimer) clearTimeout(pollTimer);
     updateOverlay = null;
+    updateMandatory = false;
     closeUpdateModal = null;
   }
 
@@ -295,11 +293,10 @@ async function checkForApplicationUpdate() {
     const response = await window.faderDeckApiFetch('/api/app/update-status', {
       cache: 'no-store',
     });
-    if (!response.ok) return;
+    if (!response.ok) throw new Error(`Falha HTTP ${response.status}`);
     pendingUpdate = await response.json();
     if (pendingUpdate.updateAvailable !== true) return;
     if (typeof window.__fdGetAccountStatus !== 'function') {
-      console.warn('Não foi possível verificar a licença antes de exibir a atualização.');
       return;
     }
     const account = await window.__fdGetAccountStatus(true);
@@ -308,6 +305,8 @@ async function checkForApplicationUpdate() {
     showPendingUpdate();
   } catch (error) {
     console.warn('Não foi possível verificar a atualização:', error);
+  } finally {
+    window.__fdUpdateCheckPending = false;
   }
 }
 

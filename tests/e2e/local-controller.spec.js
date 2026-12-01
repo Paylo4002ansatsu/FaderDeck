@@ -36,6 +36,15 @@ test.beforeAll(async () => {
   };
   Module._load = function loadWithMidiStub(requested, parent, isMain) {
     if (requested === '@julusian/midi') return midiStub;
+    if (requested === './bridge/entitlement-service.cjs') {
+      const entitlement = { allowed: true, kind: 'trial' };
+      return {
+        createEntitlementService: () => ({
+          getEntitlement: async () => entitlement,
+          getCachedEntitlement: async () => entitlement,
+        }),
+      };
+    }
     return originalLoad.call(this, requested, parent, isMain);
   };
   try {

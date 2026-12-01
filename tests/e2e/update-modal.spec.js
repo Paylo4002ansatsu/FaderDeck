@@ -6,6 +6,56 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createUpdateChecker } = require('../../bridge/update-checker.cjs');
 
+test('an update dismissed previously appears again when the panel opens', async ({ page }) => {
+  await page.route('**/api/app/update-status', (route) =>
+    route.fulfill({
+      json: { updateAvailable: true, latestVersion: '1.2.0', currentVersion: '1.0.7' },
+    }),
+  );
+  await page.goto('/');
+  await page.evaluate(() => {
+    sessionStorage.setItem('faderdeck-update-dismissed:1.2.0', 'true');
+  });
+  for (let opening = 0; opening < 2; opening += 1) {
+    await page.setContent('<!doctype html><html><body></body></html>');
+    await page.evaluate(() => {
+      window.faderDeckApiFetch = window.fetch.bind(window);
+      window.__fdGetAccountStatus = async () => ({
+        session: { authenticated: true },
+        entitlement: { allowed: true },
+      });
+    });
+    await page.addScriptTag({ path: path.resolve(__dirname, '../../client/update-modal.js') });
+    await expect(page.locator('.fd-update-overlay')).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar na versão atual' }).click();
+    if (opening === 0) await page.reload();
+  }
+});
+
+test('an update waits for a later successful account event', async ({ page }) => {
+  await page.route('**/api/app/update-status', (route) =>
+    route.fulfill({
+      json: { updateAvailable: true, latestVersion: '1.2.0', currentVersion: '1.0.7' },
+    }),
+  );
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.evaluate(() => {
+    window.faderDeckApiFetch = window.fetch.bind(window);
+  });
+  await page.addScriptTag({ path: path.resolve(__dirname, '../../client/update-modal.js') });
+  await expect.poll(() => page.evaluate(() => window.__fdUpdateCheckPending)).toBe(false);
+  await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent('faderdeck:account-status', {
+        detail: { session: { authenticated: true }, entitlement: { allowed: true } },
+      }),
+    );
+  });
+  await expect(page.locator('.fd-update-overlay')).toBeVisible();
+});
+
 test('desktop update modal only shows explicit friendly notes and permits continuing', async ({
   page,
 }) => {
@@ -16,7 +66,7 @@ test('desktop update modal only shows explicit friendly notes and permits contin
       json: async () => [
         {
           tag_name: '1.2.0',
-          name: '[REQUIRED] FaderDeck',
+          name: 'FaderDeck',
           body: '### Correções & Arquitetura\n- Alteração interna.\n**Full Changelog**: https://github.com/example',
           html_url: 'https://github.com/Paylo4002ansatsu/FaderDeck/releases/latest',
           assets: [],

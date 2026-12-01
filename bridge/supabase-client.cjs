@@ -242,6 +242,29 @@ async function getCurrentSession() {
   return data.session;
 }
 
+async function getSavedSession() {
+  if (!authStorage || !rememberAuthSession) return null;
+  const saved = await authStorage.getItem(requireSupabaseClient().auth.storageKey);
+  if (!saved) return null;
+  let session;
+  try {
+    session = JSON.parse(saved);
+  } catch (error) {
+    throw new Error('A sessão salva está inválida.', { cause: error });
+  }
+  if (
+    typeof session?.access_token !== 'string' ||
+    !session.access_token ||
+    typeof session.refresh_token !== 'string' ||
+    !session.refresh_token ||
+    typeof session.user?.id !== 'string' ||
+    !session.user.id
+  ) {
+    throw new Error('A sessão salva está incompleta.');
+  }
+  return session;
+}
+
 async function refreshCurrentSession() {
   const { data, error } = await requireSupabaseClient().auth.refreshSession();
   if (error) throw error;
@@ -256,7 +279,8 @@ async function invokeEdgeFunction(name, body = {}) {
   const configuredClient = requireSupabaseClient();
   const { data: sessionData, error: sessionError } = await configuredClient.auth.getSession();
   const session = sessionData?.session;
-  if (sessionError || !session?.access_token) {
+  if (sessionError) throw sessionError;
+  if (!session?.access_token) {
     const error = new Error('Entre na sua conta antes de continuar.');
     error.status = 401;
     error.code = 'AUTHENTICATION_REQUIRED';
@@ -265,7 +289,8 @@ async function invokeEdgeFunction(name, body = {}) {
   const { data: userData, error: userError } = await configuredClient.auth.getUser(
     session.access_token,
   );
-  if (userError || !userData?.user) {
+  if (userError) throw userError;
+  if (!userData?.user) {
     const error = new Error('A sessão da conta expirou. Entre novamente.');
     error.status = 401;
     error.code = 'AUTHENTICATION_REQUIRED';
@@ -326,6 +351,7 @@ module.exports = {
   configureAuthStorage,
   setAppVersion,
   getCurrentSession,
+  getSavedSession,
   getMinimumSupportedVersion,
   getAppVersion,
   refreshCurrentSession,

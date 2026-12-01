@@ -133,6 +133,7 @@ function safeEntitlement(entitlement) {
     ...(Number.isInteger(entitlement?.max_devices) ? { max_devices: entitlement.max_devices } : {}),
     ...(typeof entitlement?.code === 'string' ? { code: entitlement.code } : {}),
     ...(typeof entitlement?.reason === 'string' ? { reason: entitlement.reason } : {}),
+    ...(entitlement?.offline === true ? { offline: true } : {}),
     ...(typeof entitlement?.message === 'string' ? { message: entitlement.message } : {}),
     ...(Array.isArray(entitlement?.devices)
       ? {
@@ -211,11 +212,16 @@ function createHttpHandler({
     const entitlement = offlineEntitlement
       ? safeEntitlement(offlineEntitlement)
       : session
-        ? safeEntitlement(await activeEntitlementService.getEntitlement({ onlineOnly: true }))
+        ? safeEntitlement(await activeEntitlementService.getEntitlement({ onlineOnly }))
         : safeEntitlement(null);
     let trialStatus = null;
 
-    if (session && !offlineEntitlement) {
+    if (
+      session &&
+      !offlineEntitlement &&
+      !entitlement.offline &&
+      !(entitlement.allowed && entitlement.kind === 'license')
+    ) {
       try {
         trialStatus = await supabaseClient.invokeEdgeFunction('trial-status');
       } catch {
@@ -269,7 +275,7 @@ function createHttpHandler({
   async function requireEntitlement(response) {
     let entitlement;
     try {
-      entitlement = await activeEntitlementService.getEntitlement({ onlineOnly: true });
+      entitlement = await activeEntitlementService.getEntitlement();
     } catch {
       console.error('Não foi possível validar o entitlement antes do acesso MIDI.');
     }
@@ -374,7 +380,7 @@ function createHttpHandler({
           return sendJson(response, 405, { error: 'Método não permitido.' });
         let updateStatus;
         try {
-          updateStatus = await updateChecker.checkForUpdate();
+          updateStatus = await updateChecker.checkForUpdate({ force: true });
         } catch {
           updateStatus = null;
         }
@@ -499,7 +505,7 @@ function createHttpHandler({
                 error: status.entitlement.message || 'Não foi possível verificar sua licença.',
               });
             }
-            if (!(status.entitlement.allowed && status.entitlement.kind === 'license')) {
+            if (status.entitlement.kind !== 'license') {
               await supabaseClient.invokeEdgeFunction('create-checkout', { action: 'reconcile' });
               status = await getAccountStatus({ onlineOnly: true });
               if (status.entitlement.reason) {
@@ -510,7 +516,10 @@ function createHttpHandler({
               }
             }
             if (status.entitlement.allowed && status.entitlement.kind === 'license') {
-              if (activateOperationalBridge && !(await activateOperationalBridge())) {
+              if (
+                activateOperationalBridge &&
+                !(await activateOperationalBridge({ onlineOnly: true }))
+              ) {
                 return sendJson(response, 503, {
                   code: 'BRIDGE_ACTIVATION_FAILED',
                   error: 'Licença confirmada, mas não foi possível iniciar a ponte MIDI.',

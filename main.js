@@ -113,8 +113,12 @@ async function autoShowQrIfNeeded() {
   if (autoQrDone) return;
   autoQrDone = true;
   await refreshStatus();
-  if (remoteClients === 0 && panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible())
-    await showQr();
+  if (remoteClients === 0 && panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) {
+    const updateBusy = await panelWindow.webContents.executeJavaScript(
+      'window.__fdUpdateCheckPending || !!document.querySelector(".fd-update-overlay")',
+    );
+    if (!updateBusy) await showQr();
+  }
 }
 
 // ---------- janela do painel ----------
@@ -184,12 +188,6 @@ function openPanel() {
     .then(async () => {
       if (window.isDestroyed() || !isTrustedPanelUrl(contents.getURL(), port))
         throw new Error('A janela deixou a origem local esperada.');
-      const overlay = overlaySource();
-      if (overlay) {
-        try {
-          await contents.executeJavaScript(overlay);
-        } catch {}
-      }
       if (!window.isDestroyed()) {
         try {
           const updateModal = fs.readFileSync(
@@ -199,6 +197,16 @@ function openPanel() {
           await contents.executeJavaScript(updateModal);
         } catch (error) {
           console.error('Não foi possível verificar atualizações no painel:', error);
+        }
+      }
+      const overlay = overlaySource();
+      if (overlay && !window.isDestroyed()) {
+        try {
+          await contents.executeJavaScript(
+            `window.__fdDesktopVersion = ${JSON.stringify(app.getVersion())};\n${overlay}`,
+          );
+        } catch (error) {
+          console.error('Não foi possível iniciar o painel de conta:', error);
         }
       }
       if (!window.isDestroyed()) {

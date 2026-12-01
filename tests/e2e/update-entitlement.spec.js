@@ -6,10 +6,11 @@ const http = require('node:http');
 const path = require('node:path');
 const { createHttpHandler } = require('../../bridge/http-router.cjs');
 const { createWebSocketGateway } = require('../../bridge/websocket-gateway.cjs');
+const { createEntitlementService } = require('../../bridge/entitlement-service.cjs');
 
 const root = path.resolve(__dirname, '../..');
 
-async function createFixture(entitlement, expired) {
+async function createFixture(entitlement, expired, overrides = {}) {
   const state = {
     entitlement,
     expired,
@@ -25,7 +26,7 @@ async function createFixture(entitlement, expired) {
   let initialized = false;
   let seedOwner = null;
   let gateway;
-  const service = {
+  const service = overrides.entitlementService || {
     async getEntitlement() {
       return state.entitlement;
     },
@@ -71,7 +72,9 @@ async function createFixture(entitlement, expired) {
       },
       supabaseClient: {
         isSupabaseConfigured: () => true,
-        getCurrentSession: async () => ({ user: { id: 'user', email: 'user@example.com' } }),
+        getCurrentSession:
+          overrides.getCurrentSession ||
+          (async () => ({ user: { id: 'user', email: 'user@example.com' } })),
         invokeEdgeFunction: async (name, body) => {
           if (name === 'trial-status') return { trial: {}, expired: state.expired };
           if (body.action === 'reconcile') {
@@ -138,8 +141,8 @@ async function createFixture(entitlement, expired) {
 
 async function injectDesktopScripts(page, fixture) {
   await page.goto(fixture.url);
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
   await page.addScriptTag({ path: path.join(root, 'client/update-modal.js') });
+  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
 }
 
 async function sendMidi(page, waitForError) {
@@ -169,6 +172,74 @@ async function sendMidi(page, waitForError) {
       }),
     waitForError,
   );
+}
+
+for (const kind of ['license', 'trial']) {
+  test(`offline ${kind} restores the account and MIDI until its grace deadline`, async ({
+    page,
+  }) => {
+    const day = 24 * 60 * 60 * 1000;
+    const start = Date.parse('2026-11-26T12:00:00.000Z');
+    let now = start;
+    let offline = false;
+    const items = new Map();
+    const storage = {
+      getItem: async (key) => items.get(key) ?? null,
+      setItem: async (key, value) => items.set(key, value),
+      removeItem: async (key) => items.delete(key),
+    };
+    const session = {
+      access_token: 'test-token',
+      refresh_token: 'test-refresh',
+      user: { id: 'user', email: 'user@example.com' },
+    };
+    const getSession = async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return session;
+    };
+    const options = {
+      storage,
+      getSession,
+      getSavedSession: async () => session,
+      getDeviceHash: () => 'a'.repeat(64),
+      wallNow: () => now,
+      monotonicNow: () => 1000,
+      validateLicense: async () => ({
+        allowed: true,
+        kind,
+        plan_code: kind === 'license' ? 'solo_30' : 'trial',
+        server_time: new Date(start).toISOString(),
+        expires_at: kind === 'trial' ? new Date(start + 7 * day).toISOString() : null,
+        offline_grace_until: new Date(start + (kind === 'trial' ? day : 15 * day)).toISOString(),
+      }),
+    };
+    expect((await createEntitlementService(options).getEntitlement()).allowed).toBe(true);
+    offline = true;
+    now += (kind === 'trial' ? day : 15 * day) - 1;
+    const fixture = await createFixture(null, false, {
+      entitlementService: createEntitlementService(options),
+      getCurrentSession: getSession,
+    });
+    await page.route('**/api/app/update-status', (route) =>
+      route.fulfill({ json: { updateAvailable: false } }),
+    );
+    try {
+      await injectDesktopScripts(page, fixture);
+      await expect(page.locator('.fdqr-access')).toHaveCount(0);
+      await expect(page.locator('#fd-account-status')).toBeVisible();
+      expect(await sendMidi(page, false)).toBeNull();
+      await expect.poll(() => fixture.state.sends).toEqual([[144, 60, 100]]);
+      now += 1;
+      await page.evaluate(() => window.__fdGetAccountStatus(true));
+      await expect(page.locator('.fdqr-access')).toBeVisible();
+      await expect(
+        page.getByText('Conecte-se à internet para revalidar seu acesso.'),
+      ).toBeVisible();
+      expect(await sendMidi(page, true)).toMatchObject({ code: 'ENTITLEMENT_REQUIRED' });
+    } finally {
+      await fixture.close();
+    }
+  });
 }
 
 test('expired trial takes priority and the real gateway still blocks MIDI', async ({ page }) => {
@@ -226,15 +297,47 @@ test('expired user can buy, see payment errors and unlock MIDI after confirmatio
     const popup = await popupPromise;
     await popup.close();
     expect(fixture.state.checkouts).toEqual(['solo']);
-    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await page.getByRole('button', { name: 'Já assinei / Atualizar licença' }).click();
     await expect(page.getByText('Volte pelo botão Continuar no checkout.')).toBeVisible();
     expect(await sendMidi(page, true)).toMatchObject({ code: 'ENTITLEMENT_REQUIRED' });
     fixture.state.paymentReady = true;
-    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await page.getByRole('button', { name: 'Já assinei / Atualizar licença' }).click();
     await expect(page.locator('.fdqr-access')).toHaveCount(0);
     expect(fixture.state.activations).toBe(1);
     expect(await sendMidi(page, false)).toBeNull();
     await expect.poll(() => fixture.state.sends).toEqual([[144, 60, 100]]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('license refresh is available even when a trial could be started', async ({ page }) => {
+  const fixture = await createFixture({ allowed: false, kind: 'none' }, false);
+  await page.route('**/api/account/status', (route) =>
+    route.fulfill({
+      json: {
+        session: { authenticated: true, email: 'u***@e***.com' },
+        entitlement: { allowed: false, kind: 'none' },
+        trial_available: true,
+        trial_expired: false,
+      },
+    }),
+  );
+  await page.route('**/api/account/payment/reconcile', (route) =>
+    route.fulfill({
+      json: {
+        session: { authenticated: true, email: 'u***@e***.com' },
+        entitlement: { allowed: true, kind: 'license', plan_code: 'solo_30' },
+      },
+    }),
+  );
+  try {
+    await injectDesktopScripts(page, fixture);
+    await expect(
+      page.getByRole('button', { name: 'Iniciar teste grátis de 7 dias' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Já assinei / Atualizar licença' }).click();
+    await expect(page.locator('.fdqr-access')).toHaveCount(0);
   } finally {
     await fixture.close();
   }
@@ -284,6 +387,58 @@ test('does not open the update when the account cannot be checked', async ({ pag
   }
 });
 
+test('displays the desktop version in the account indicator after status refreshes', async ({
+  page,
+}) => {
+  const fixture = await createFixture({ allowed: true, kind: 'trial' }, false);
+  try {
+    await page.goto(fixture.url);
+    await page.evaluate(() => {
+      window.__fdDesktopVersion = '1.0.10';
+    });
+    await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+    const version = page.getByLabel('Versão do FaderDeck 1.0.10');
+    await expect(version).toHaveText('v1.0.10');
+    await page.evaluate(() => window.__fdGetAccountStatus(true));
+    await expect(version).toHaveCount(1);
+    await expect(version).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('an outdated account opens only one mandatory update even without a GitHub update', async ({
+  page,
+}) => {
+  const fixture = await createFixture({ allowed: false, kind: 'none' }, false);
+  await page.route('**/api/app/update-status', (route) =>
+    route.fulfill({ json: { updateAvailable: false } }),
+  );
+  await page.route('**/api/account/status', (route) =>
+    route.fulfill({
+      json: {
+        app_outdated: true,
+        current_version: '1.0.7',
+        min_supported_version: '1.2.0',
+        session: { authenticated: true },
+        entitlement: { allowed: false },
+      },
+    }),
+  );
+  try {
+    await injectDesktopScripts(page, fixture);
+    await expect(page.locator('.fd-update-overlay')).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'FaderDeck 1.2.0' })).toBeVisible();
+    await expect(page.locator('.fdqr-access')).toHaveCount(0);
+    await page.evaluate(() => window.__fdGetAccountStatus(true));
+    await expect(page.locator('.fd-update-overlay')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.fd-update-overlay')).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('a validation failure is not presented as an expired trial', async ({ page }) => {
   const fixture = await createFixture(
     {
@@ -303,7 +458,7 @@ test('a validation failure is not presented as an expired trial', async ({ page 
       0,
     );
     await expect(page.getByText('Seu acesso expirou.', { exact: false })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await page.getByRole('button', { name: 'Já assinei / Atualizar licença' }).click();
     await expect(
       page.getByText('Não foi possível verificar sua licença no servidor. Tente novamente.'),
     ).toBeVisible();
