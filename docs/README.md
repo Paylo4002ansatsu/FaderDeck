@@ -62,6 +62,8 @@ pelo botão **Continuar**. O checkout abre em outra aba, e pedidos pendentes com
 link criado são exibidos por até uma hora após a criação. No desktop, “Já paguei / Verificar pagamento”
 revalida a licença e tenta reconciliar o último pedido pendente.
 
+Após confirmar o pagamento e verificar a licença do plano, o portal encerra somente a sessão web local. O cadastro iniciado no checkout recebe o marcador `user_metadata.checkout_signup`; na confirmação, o portal também consulta o histórico de trial e pedidos e a data da licença para distinguir primeira compra de trial ou upgrade. Se não for possível verificar o histórico, informa a limitação e oferece orientação genérica. Contas anteriores a esse marcador recebem a orientação para voltar ao aplicativo, com um link opcional para reinstalação.
+
 O teste gratuito começa na primeira validação do computador pelo servidor e
 dura sete dias corridos. Uma conta nova em um computador já utilizado mantém o
 prazo anterior, sem reiniciar o teste. Quando expira, a conta continua podendo

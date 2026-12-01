@@ -40,6 +40,7 @@ const supabase =
     : null;
 
 function showAuthFeedback(message, state = 'success') {
+  document.querySelector('#payment-confirmation-details').hidden = true;
   feedbackMessage.textContent = message;
   feedback.dataset.state = state;
   feedback.hidden = false;
@@ -118,7 +119,11 @@ async function processAuthCallback() {
       if (!session) throw new Error('Recovery callback did not establish a session.');
       showPasswordRecoveryModal();
     } else if (callbackType === 'signup' || callbackType === 'email') {
-      showAuthFeedback(confirmationMessage);
+      showAuthFeedback(
+        session?.user?.user_metadata?.checkout_signup
+          ? 'E-mail confirmado com sucesso! Volte aos planos para continuar sua compra.'
+          : confirmationMessage,
+      );
     } else if (!session) {
       throw new Error('Auth callback did not establish a session.');
     }

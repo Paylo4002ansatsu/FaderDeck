@@ -11,12 +11,16 @@ async function mockSupabase(page) {
     const state = {
       orders: [],
       licenses: [],
+      trials: [],
       failCheckout: false,
       duplicateEmail: false,
       acceptanceError: false,
       acceptances: [],
       signups: [],
       calls: [],
+      signOuts: [],
+      signOutError: false,
+      failTrials: false,
     };
     const supabase = {
       auth: {
@@ -33,14 +37,16 @@ async function mockSupabase(page) {
                 data: {},
                 error: { code: 'user_already_exists', message: 'User already registered' },
               }
-            : { data: { session: null, user: { identities: [{}] } }, error: null };
+            : { data: { session: null, user: { id: 'user', identities: [{}] } }, error: null };
         },
         updateUser: async ({ data }) => {
           state.acceptances.push(data.legal_acceptance);
           return { error: state.acceptanceError ? { message: 'Falha ao salvar' } : null };
         },
         resend: async () => ({ error: null }),
-        signOut: async () => {
+        signOut: async (options) => {
+          state.signOuts.push(options);
+          if (state.signOutError) return { error: { message: 'Falha ao sair' } };
           session = null;
           user = null;
           listener('SIGNED_OUT', null);
@@ -48,7 +54,7 @@ async function mockSupabase(page) {
         },
       },
       from(table) {
-        let rows = state[table === 'payment_orders' ? 'orders' : 'licenses'];
+        let rows = state[table === 'payment_orders' ? 'orders' : table];
         const query = {
           select: () => query,
           order: () => query,
@@ -61,6 +67,14 @@ async function mockSupabase(page) {
             );
             return query;
           },
+          neq: (field, value) => {
+            rows = rows.filter((row) => row[field] !== value);
+            return query;
+          },
+          in: (field, values) => {
+            rows = rows.filter((row) => values.includes(row[field]));
+            return query;
+          },
           gte: (field, value) => {
             rows = rows.filter((row) => row[field] >= value);
             return query;
@@ -70,7 +84,11 @@ async function mockSupabase(page) {
             return query;
           },
           then: (resolve, reject) =>
-            Promise.resolve({ data: rows, error: null }).then(resolve, reject),
+            Promise.resolve({
+              data: rows,
+              error:
+                table === 'trials' && state.failTrials ? { message: 'Falha no histórico' } : null,
+            }).then(resolve, reject),
         };
         return query;
       },
@@ -251,6 +269,223 @@ test('signup records versioned acceptance even when email confirmation is requir
   );
   expect(acceptance.version).toBe('2026-12-01');
   expect(Number.isFinite(Date.parse(acceptance.accepted_at))).toBe(true);
+});
+
+test('new checkout signup sees downloads after confirmed payment and local sign-out', async ({
+  page,
+  context,
+}) => {
+  await mockSupabase(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await context.route('https://checkout.infinitepay.io/**', (route) =>
+    route.fulfill({ status: 200, body: 'Checkout de teste' }),
+  );
+  await page.goto('/#planos');
+  await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+  const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+  await modal.getByLabel('Nome completo').fill('Pessoa de teste');
+  await modal.getByLabel('E-mail').fill('buyer@example.com');
+  await modal.getByLabel('Crie uma senha').fill('test-password');
+  await modal.getByLabel(/Li e aceito/).check();
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  await expect(modal).toContainText('Conta criada. Confirme seu e-mail');
+  await page.evaluate(() => {
+    const metadata = window.__checkoutTest.state.signups[0].options.data;
+    window.__checkoutTest.signIn({
+      id: 'user',
+      email: 'buyer@example.com',
+      email_confirmed_at: 'yes',
+      user_metadata: metadata,
+    });
+  });
+  await modal.getByLabel(/Li e aceito/).check();
+  const popupPromise = page.waitForEvent('popup');
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  const popup = await popupPromise;
+  await expect(popup).toHaveURL('https://checkout.infinitepay.io/test/link');
+  await popup.close();
+  await page.evaluate(() => {
+    window.__checkoutTest.state.orders = [
+      {
+        order_nsu: 'order-1',
+        user_id: 'user',
+        plan_type: 'solo',
+        status: 'paid',
+        created_at: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ];
+    window.__checkoutTest.state.licenses = [
+      {
+        plan_code: 'solo_30',
+        status: 'active',
+        valid_from: '2020-01-01',
+        valid_until: null,
+        created_at: new Date().toISOString(),
+        customers: { auth_user_id: 'user' },
+      },
+    ];
+  });
+  await page.getByRole('button', { name: 'Já paguei / Verificar agora' }).click();
+  const feedback = page.locator('#auth-feedback');
+  await expect(feedback).toContainText('Pagamento confirmado. Sua licença Solo está ativa.');
+  await expect(feedback).toContainText('Baixe o FaderDeck, abra o programa');
+  await expect(feedback.getByRole('link', { name: 'Baixar para Windows' })).toHaveAttribute(
+    'href',
+    /FaderDeck-Windows-Setup\.exe$/,
+  );
+  await expect(feedback.getByRole('link', { name: 'Baixar para macOS' })).toHaveAttribute(
+    'href',
+    /FaderDeck-Mac\.dmg$/,
+  );
+  await expect(feedback.getByRole('link', { name: 'Baixar para macOS' })).toBeInViewport();
+  await expect(feedback.getByRole('link', { name: 'Baixar instalador novamente' })).toBeHidden();
+  expect(await page.evaluate(() => window.__checkoutTest.state.signOuts)).toEqual([
+    { scope: 'local' },
+  ]);
+  await expect(page.locator('.checkout-portal-status')).toHaveAttribute('data-state', 'logged_out');
+});
+
+for (const history of ['trial', 'upgrade', 'unavailable']) {
+  test(`existing ${history} account returns to installed app after payment`, async ({
+    page,
+    context,
+  }) => {
+    await mockSupabase(page);
+    await context.route('https://checkout.infinitepay.io/**', (route) =>
+      route.fulfill({ status: 200, body: 'Checkout de teste' }),
+    );
+    await page.goto('/#planos');
+    await page.evaluate((kind) => {
+      const state = window.__checkoutTest.state;
+      if (kind === 'trial') state.trials = [{ id: 'trial', customers: { auth_user_id: 'user' } }];
+      if (kind === 'unavailable') state.failTrials = true;
+      if (kind === 'upgrade') {
+        state.licenses = [
+          {
+            plan_code: 'solo_30',
+            status: 'active',
+            valid_from: '2020-01-01',
+            valid_until: null,
+            customers: { auth_user_id: 'user' },
+          },
+        ];
+        state.orders = [{ order_nsu: 'previous', user_id: 'user', status: 'paid' }];
+      }
+      window.__checkoutTest.signIn({
+        id: 'user',
+        email: 'buyer@example.com',
+        email_confirmed_at: 'yes',
+        user_metadata: { checkout_signup: true },
+      });
+    }, history);
+    await page.getByRole('button', { name: 'Assinar Plano Multi (R$ 50)' }).click();
+    const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+    await modal.getByLabel(/Li e aceito/).check();
+    const popupPromise = page.waitForEvent('popup');
+    await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+    const popup = await popupPromise;
+    await expect(popup).toHaveURL('https://checkout.infinitepay.io/test/link');
+    await popup.close();
+    await page.evaluate(() => {
+      window.__checkoutTest.state.orders.push({
+        order_nsu: 'order-1',
+        user_id: 'user',
+        plan_type: 'multi',
+        status: 'paid',
+        created_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+      window.__checkoutTest.state.licenses = [
+        {
+          plan_code: 'multi_50',
+          status: 'active',
+          valid_from: '2020-01-01',
+          valid_until: null,
+          created_at: new Date().toISOString(),
+          customers: { auth_user_id: 'user' },
+        },
+      ];
+    });
+    await page.getByRole('button', { name: 'Já paguei / Verificar agora' }).click();
+    const feedback = page.locator('#auth-feedback');
+    await expect(feedback).toContainText('Pagamento confirmado. Sua licença Multi está ativa.');
+    if (history === 'unavailable') {
+      await expect(feedback).toContainText('Não foi possível identificar o histórico da conta.');
+    } else {
+      await expect(feedback).toContainText(
+        'Sua licença já está vinculada à conta buyer@example.com.',
+      );
+      await expect(feedback).toContainText('Atualizar licença');
+    }
+    await expect(feedback.getByRole('link', { name: 'Baixar instalador novamente' })).toBeVisible();
+    await expect(feedback.getByRole('link', { name: 'Baixar para Windows' })).toBeHidden();
+    expect(await page.evaluate(() => window.__checkoutTest.state.signOuts)).toEqual([
+      { scope: 'local' },
+    ]);
+  });
+}
+
+test('confirmation waits for the purchased license and reports sign-out failure', async ({
+  page,
+  context,
+}) => {
+  await mockSupabase(page);
+  await context.route('https://checkout.infinitepay.io/**', (route) =>
+    route.fulfill({ status: 200, body: 'Checkout de teste' }),
+  );
+  await page.goto('/#planos');
+  await page.evaluate(() => {
+    window.__checkoutTest.signIn({
+      id: 'user',
+      email: 'buyer@example.com',
+      email_confirmed_at: 'yes',
+    });
+  });
+  await page.getByRole('button', { name: 'Assinar Plano Multi (R$ 50)' }).click();
+  await page.getByLabel(/Li e aceito/).check();
+  const popupPromise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  const popup = await popupPromise;
+  await expect(popup).toHaveURL('https://checkout.infinitepay.io/test/link');
+  await popup.close();
+  await page.evaluate(() => {
+    const state = window.__checkoutTest.state;
+    state.signOutError = true;
+    state.orders = [{ order_nsu: 'order-1', user_id: 'user', plan_type: 'multi', status: 'paid' }];
+    state.licenses = [
+      {
+        plan_code: 'solo_30',
+        status: 'active',
+        valid_from: '2020-01-01',
+        valid_until: '2021-01-01',
+        customers: { auth_user_id: 'user' },
+      },
+    ];
+  });
+  await page.getByRole('button', { name: 'Já paguei / Verificar agora' }).click();
+  await expect(page.locator('.checkout-portal-status')).toContainText(
+    'Pagamento confirmado, mas a licença ainda não está disponível',
+  );
+  expect(await page.evaluate(() => window.__checkoutTest.state.signOuts)).toEqual([]);
+  await page.evaluate(() => {
+    window.__checkoutTest.state.licenses[0].valid_until = null;
+  });
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.locator('.checkout-portal-status')).toContainText(
+    'Pagamento confirmado, mas a licença do plano ainda não está disponível',
+  );
+  expect(await page.evaluate(() => window.__checkoutTest.state.signOuts)).toEqual([]);
+  await page.evaluate(() => {
+    window.__checkoutTest.state.licenses[0].plan_code = 'multi_50';
+  });
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.locator('#auth-feedback')).toContainText(
+    'Não foi possível encerrar a sessão web',
+  );
+  await expect(page.locator('.checkout-portal-status')).toHaveAttribute('data-state', 'error');
+  await page.evaluate(() => (window.__checkoutTest.state.signOutError = false));
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.locator('.checkout-portal-status')).toHaveAttribute('data-state', 'logged_out');
+  await expect(page.locator('#payment-session-warning')).toBeHidden();
 });
 
 test('checkout requires acceptance and stops if recording it fails', async ({ page }) => {

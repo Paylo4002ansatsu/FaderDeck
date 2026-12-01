@@ -340,6 +340,7 @@ async function loadPendingOrder() {
   const { data, error } = await supabase
     .from('payment_orders')
     .select('order_nsu, status, created_at')
+    .eq('user_id', userId)
     .eq('status', 'pending')
     .gte('created_at', cutoff)
     .not('checkout_url', 'is', null)
@@ -426,15 +427,71 @@ async function handlePlan(planType) {
   openAuthModal(planType);
 }
 
+async function isNewCheckoutAccount(user, order, license) {
+  if (user.user_metadata?.checkout_signup !== true) return false;
+  const licenseCreatedAt = Date.parse(license.created_at);
+  const orderCreatedAt = Date.parse(order.created_at);
+  if (!Number.isFinite(licenseCreatedAt) || !Number.isFinite(orderCreatedAt)) {
+    throw new Error('Datas do pedido ou da licença indisponíveis.');
+  }
+  if (licenseCreatedAt < orderCreatedAt) return false;
+  const [trials, previousOrders] = await Promise.all([
+    supabase
+      .from('trials')
+      .select('id, customers!inner(auth_user_id)')
+      .eq('customers.auth_user_id', user.id)
+      .limit(1),
+    supabase
+      .from('payment_orders')
+      .select('order_nsu')
+      .eq('user_id', user.id)
+      .in('status', ['paid', 'refunded'])
+      .neq('order_nsu', order.order_nsu)
+      .limit(1),
+  ]);
+  if (trials.error) throw trials.error;
+  if (previousOrders.error) throw previousOrders.error;
+  return trials.data.length === 0 && previousOrders.data.length === 0;
+}
+
+function showPaymentConfirmation(label, email, accountType) {
+  const feedback = document.querySelector('#auth-feedback');
+  document.querySelector('#auth-feedback-message').textContent =
+    `Pagamento confirmado. Sua licença ${label} está ativa.`;
+  const instructions = document.querySelector('#payment-confirmation-instructions');
+  instructions.textContent =
+    accountType === 'new'
+      ? 'Baixe o FaderDeck, abra o programa e entre com o e-mail e senha que você acabou de cadastrar.'
+      : accountType === 'existing'
+        ? `Sua licença já está vinculada à conta ${email}. Volte ao FaderDeck aberto no seu computador e clique em 'Atualizar licença' (ou entre novamente com seu e-mail e senha).`
+        : 'Não foi possível identificar o histórico da conta. Abra o FaderDeck no computador e entre com seu e-mail e senha ou baixe o instalador se precisar.';
+  document.querySelector('#payment-confirmation-details').hidden = false;
+  document.querySelector('#payment-new-downloads').hidden = accountType !== 'new';
+  document.querySelector('#payment-redownload').hidden = accountType === 'new';
+  document.querySelector('#payment-session-warning').hidden = true;
+  for (const platform of ['windows', 'mac']) {
+    const source = document.querySelector(`#download-${platform}`);
+    document.querySelector(`#payment-download-${platform}`).href =
+      source.getAttribute('href') || '#downloads';
+  }
+  feedback.dataset.state = 'success';
+  feedback.hidden = false;
+}
+
 async function readPaymentStatus() {
   const session = await getSession();
   if (!session?.access_token) {
     openAuthModal();
     return;
   }
+  const user = session.user;
+  if (!user?.id || !user.email || currentUser?.id !== user.id) {
+    throw new Error('Não foi possível verificar a conta desta sessão. Entre novamente.');
+  }
   let ordersQuery = supabase
     .from('payment_orders')
     .select('order_nsu, plan_type, status, created_at, paid_at')
+    .eq('user_id', user.id)
     .order('created_at', { ascending: false })
     .limit(1);
   const orderNsu = returnPending ? returnedOrderNsu : pendingOrder?.order_nsu;
@@ -460,16 +517,32 @@ async function readPaymentStatus() {
 
   const { data: licenses, error: licenseError } = await supabase
     .from('licenses')
-    .select('plan_code, max_devices, status, valid_until, customers!inner(auth_user_id)')
+    .select(
+      'plan_code, max_devices, status, valid_from, valid_until, created_at, customers!inner(auth_user_id)',
+    )
     .eq('status', 'active')
-    .eq('customers.auth_user_id', currentUser.id)
+    .eq('customers.auth_user_id', user.id)
     .order('created_at', { ascending: false })
     .limit(1);
   if (licenseError) throw licenseError;
   const license = licenses?.[0];
-  if (order?.status === 'paid' && !license) {
+  const now = Date.now();
+  const activeLicense =
+    license &&
+    Date.parse(license.valid_from) <= now &&
+    (license.valid_until === null || Date.parse(license.valid_until) > now);
+  if (order?.status === 'paid' && !activeLicense) {
     throw new Error(
       'Pagamento confirmado, mas a licença ainda não está disponível. Tente novamente.',
+    );
+  }
+  if (
+    order?.status === 'paid' &&
+    (!['solo', 'multi'].includes(order.plan_type) ||
+      license.plan_code !== (order.plan_type === 'solo' ? 'solo_30' : 'multi_50'))
+  ) {
+    throw new Error(
+      'Pagamento confirmado, mas a licença do plano ainda não está disponível. Tente novamente.',
     );
   }
   if (order?.status === 'canceled') {
@@ -480,24 +553,45 @@ async function readPaymentStatus() {
       'Este pagamento foi reembolsado. Escolha um plano para iniciar uma nova compra.',
     );
   }
-  if (!order && !license) throw new Error('Nenhum pedido de pagamento foi encontrado nesta conta.');
-  lookupGeneration += 1;
-  setPendingOrder(null);
-  if (returnPending) clearPaymentReturn();
-  if (license) {
+  if (!order && !activeLicense)
+    throw new Error('Nenhum pedido de pagamento foi encontrado nesta conta.');
+  if (order?.status === 'paid') {
+    let accountType;
+    try {
+      accountType = (await isNewCheckoutAccount(user, order, license)) ? 'new' : 'existing';
+    } catch (error) {
+      console.warn('Não foi possível verificar o histórico da conta:', error);
+      accountType = 'unknown';
+    }
+    if (currentUser?.id !== user.id) {
+      throw new Error('A conta mudou durante a verificação. Entre novamente para continuar.');
+    }
+    showPaymentConfirmation(order.plan_type === 'solo' ? 'Solo' : 'Multi', user.email, accountType);
+    const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+    if (signOutError) {
+      const warning = document.querySelector('#payment-session-warning');
+      warning.textContent = 'Não foi possível encerrar a sessão web. Tente novamente.';
+      warning.hidden = false;
+      throw new Error(warning.textContent);
+    }
+    currentUser = null;
+  } else if (activeLicense) {
     const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
     const feedback = document.querySelector('#auth-feedback');
+    document.querySelector('#payment-confirmation-details').hidden = true;
     document.querySelector('#auth-feedback-message').textContent =
-      order?.status === 'paid'
-        ? `Pagamento confirmado. Sua licença ${label} está ativa.`
-        : `Sua licença ${label} está ativa.`;
+      `Sua licença ${label} está ativa.`;
     feedback.dataset.state = 'success';
     feedback.hidden = false;
   }
+  lookupGeneration += 1;
+  setPendingOrder(null);
+  if (returnPending) clearPaymentReturn();
   renderStatus();
 }
 
 async function verifyPayment() {
+  if (busy) return;
   clearError();
   busy = true;
   renderStatus();
@@ -653,6 +747,7 @@ authForm.addEventListener('submit', async (event) => {
           data: {
             full_name: authName.value.trim(),
             legal_acceptance: { version: legalVersion, accepted_at: new Date().toISOString() },
+            checkout_signup: Boolean(planType),
           },
         },
       });

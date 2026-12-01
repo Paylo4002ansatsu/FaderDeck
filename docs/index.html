@@ -17,7 +17,19 @@
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo principal</a>
   <aside class="auth-feedback" id="auth-feedback" role="status" aria-live="polite" hidden>
-    <p id="auth-feedback-message"></p>
+    <div class="auth-feedback-content">
+      <p id="auth-feedback-message"></p>
+      <div id="payment-confirmation-details" hidden>
+        <p id="payment-confirmation-instructions"></p>
+        <div id="payment-new-downloads" class="payment-downloads" hidden>
+          <a id="payment-download-windows" class="button button-primary" href="#downloads">Baixar para Windows</a>
+          <a id="payment-download-mac" class="button button-primary" href="#downloads">Baixar para macOS</a>
+          <a class="payment-redownload" href="#download-macos-monterey">macOS Monterey em Mac Intel</a>
+        </div>
+        <a id="payment-redownload" class="payment-redownload" href="#downloads" hidden>Baixar instalador novamente</a>
+        <p id="payment-session-warning" hidden></p>
+      </div>
+    </div>
     <button id="auth-feedback-close" type="button" aria-label="Fechar aviso">Fechar</button>
   </aside>
   <header class="site-header">

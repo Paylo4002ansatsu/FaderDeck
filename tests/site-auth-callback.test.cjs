@@ -71,6 +71,9 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     }
     focus() {}
     reset() {}
+    getAttribute() {
+      return null;
+    }
     click() {
       return this.fire('click');
     }
@@ -111,6 +114,15 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     'checkout-auth-close',
     'auth-feedback',
     'auth-feedback-message',
+    'payment-confirmation-details',
+    'payment-confirmation-instructions',
+    'payment-new-downloads',
+    'payment-redownload',
+    'payment-session-warning',
+    'payment-download-windows',
+    'payment-download-mac',
+    'download-windows',
+    'download-mac',
   ];
   const elements = new Map(selectors.map((name) => [`#${name}`, new Element()]));
   const bar = new Element();
@@ -130,7 +142,7 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
   let currentUser = session?.user || null;
   let authListener;
   const state = {
-    orders,
+    orders: orders.map((order) => ({ user_id: 'user', ...order })),
     licenses: [],
     calls: [],
     checkoutError: null,
@@ -141,6 +153,7 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     checkoutUrl: 'https://checkout.infinitepay.io/test/link',
     acceptances: [],
     acceptanceError: null,
+    signOuts: [],
   };
   function query(table) {
     let rows = state[table === 'payment_orders' ? 'orders' : 'licenses'];
@@ -154,6 +167,14 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
             ? row.customers?.auth_user_id === value
             : row[field] === value,
         );
+        return builder;
+      },
+      neq: (field, value) => {
+        rows = rows.filter((row) => row[field] !== value);
+        return builder;
+      },
+      in: (field, values) => {
+        rows = rows.filter((row) => values.includes(row[field]));
         return builder;
       },
       gte: (field, value) => {
@@ -181,7 +202,8 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
         currentSession = { access_token: 'test', user: currentUser };
         return { error: null };
       },
-      signOut: async () => {
+      signOut: async (options) => {
+        state.signOuts.push(options);
         currentSession = null;
         currentUser = null;
         return { error: null };
@@ -385,6 +407,7 @@ test('checkout refuses blocked popups and untrusted provider URLs', async () => 
 test('payment verification retries the reconciliation with return identifiers', async () => {
   const recent = {
     order_nsu: 'order-1',
+    plan_type: 'solo',
     status: 'pending',
     created_at: new Date().toISOString(),
     checkout_url: 'https://checkout.infinitepay.io/test',
@@ -399,10 +422,18 @@ test('payment verification retries the reconciliation with return identifiers', 
   assert.deepEqual(visibleActions(fixture.elements), ['checkout-retry']);
   fixture.state.reconcileError = null;
   fixture.state.licenses = [
-    { status: 'active', plan_code: 'solo_30', max_devices: 1, customers: { auth_user_id: 'user' } },
+    {
+      status: 'active',
+      plan_code: 'solo_30',
+      max_devices: 1,
+      valid_from: '2020-01-01',
+      valid_until: null,
+      customers: { auth_user_id: 'user' },
+    },
   ];
   await fixture.elements.get('#checkout-retry').fire('click');
-  assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'ready');
+  assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'logged_out');
+  assert.deepEqual({ ...fixture.state.signOuts[0] }, { scope: 'local' });
   assert.deepEqual(
     { ...fixture.state.calls.at(-1) },
     {

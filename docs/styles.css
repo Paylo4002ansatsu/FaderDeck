@@ -50,6 +50,14 @@
 .auth-feedback{position:fixed;top:max(18px,env(safe-area-inset-top));left:50%;z-index:80;display:flex;width:min(760px,calc(100% - 32px));align-items:center;justify-content:space-between;gap:18px;padding:17px 19px;transform:translateX(-50%);border:1px solid #3b9b78;border-radius:10px;background:linear-gradient(130deg,#153b30,#102a24);color:#e1fff3;box-shadow:0 18px 55px #0009,0 0 24px #73eed71c}
 .auth-feedback[hidden],.auth-modal-backdrop[hidden]{display:none}
 .auth-feedback p{margin:0;font-size:14px;font-weight:600;line-height:1.55}
+.auth-feedback-content{min-width:0}
+.auth-feedback{max-height:calc(100dvh - 36px);overflow-y:auto;align-items:flex-start}
+.auth-feedback #payment-confirmation-instructions{margin-top:8px;font-weight:400;overflow-wrap:anywhere}
+.payment-downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.auth-feedback .payment-downloads .button{min-height:40px;padding:0 12px;color:#071310;font-size:12px}
+.payment-redownload{display:inline-block;margin-top:10px;color:#cffff0;text-decoration:underline;font-size:13px}
+.auth-feedback #payment-session-warning{margin-top:8px;color:#ffe8e5}
+.auth-feedback [hidden]{display:none}
 .auth-feedback button{flex:0 0 auto;padding:8px 12px;border:1px solid #73eed766;border-radius:6px;background:#102a24;color:#cffff0;font:600 12px var(--sans);cursor:pointer}
 .auth-feedback button:hover{border-color:var(--mint);background:#193b32}
 .auth-feedback[data-state=error]{border-color:#b56d68;background:linear-gradient(130deg,#3b211f,#261817);color:#ffe8e5}
