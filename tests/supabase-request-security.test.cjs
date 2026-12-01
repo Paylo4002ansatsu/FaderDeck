@@ -77,3 +77,37 @@ test('an invalid JWT is rejected with HTTP 401 and a valid JWT passes', async ()
   assert.equal(valid.user.id, 'valid.jwt.token');
   assert.equal(valid.response, undefined);
 });
+
+test('checkout rejects a user without a confirmed email', async () => {
+  const response = security.requireConfirmedEmail({ id: 'user', email_confirmed_at: null });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: 'EMAIL_NOT_CONFIRMED',
+    message: 'Confirme seu e-mail antes de realizar uma compra.',
+  });
+  assert.equal(
+    security.requireConfirmedEmail({ email_confirmed_at: '2026-01-01T00:00:00Z' }),
+    null,
+  );
+});
+
+test('web CORS allows the supported origins and rejects unrelated origins', async () => {
+  const { addWebCors } = await import('../supabase/functions/_shared/web-origin.mjs');
+  for (const origin of [
+    'https://faderdeck.com.br',
+    'https://www.faderdeck.com.br',
+    'https://fader-deck.vercel.app',
+    'https://custom.example',
+    'https://unrelated.example',
+  ]) {
+    const result = addWebCors(
+      new Response(null, { status: 204 }),
+      new Request('https://edge.example', { headers: { Origin: origin } }),
+      'https://custom.example/',
+    );
+    assert.equal(
+      result.headers.get('access-control-allow-origin'),
+      origin === 'https://unrelated.example' ? null : origin,
+    );
+  }
+});

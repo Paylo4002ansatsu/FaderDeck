@@ -8,7 +8,7 @@ Esta pasta contém a landing estática do FaderDeck, publicada pela Vercel.
 
 A página apresenta o produto e sua interface real, benefícios, fluxo de configuração, compatibilidade documentada para Windows/macOS, downloads existentes, ofertas comerciais planejadas, perguntas frequentes e informações de rodapé. O Hero recupera a composição visual anterior do modo palco, identificada como ilustração e não como captura real. A captura desktop real está na seção de recursos e mantém sua proporção original; ela mostra explicitamente o estado “SEM PONTE”. Onde faltam capturas adequadas, a página mostra um placeholder dimensionado em 9:19 para o painel no celular.
 
-O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. O usuário entra ou cria uma conta com Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada pela Edge Function após a confirmação do webhook via `payment_check` e pela RPC transacional no banco. O retorno do checkout nunca é usado como prova de pagamento.
+O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. A compra exige e-mail confirmado no Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada após consulta `payment_check` pelo servidor e execução da RPC transacional. O retorno do checkout fornece identificadores para reconciliação, mas nunca é usado como prova de pagamento. Se o webhook não chegar, o comprador deve usar **Continuar** na InfinitePay para retornar com os identificadores e depois verificar o pagamento no portal; somente o número do pedido não é suficiente para a consulta à InfinitePay.
 
 ## Arquivos
 
@@ -37,6 +37,12 @@ Os callbacks de confirmação de e-mail e recuperação de senha usam o cliente
 no `.env` local (veja `.env.example`). A chave publishable/anon é pública e fica
 no bundle do navegador; nunca configure uma chave `secret` ou `service_role`
 com o prefixo `VITE_`.
+
+Configure `https://faderdeck.com.br/` como URL de redirecionamento permitida no
+Supabase Auth. As Edge Functions aceitam também o domínio com `www` e o endereço
+Vercel anterior durante a transição. O segredo opcional `FADERDECK_WEB_URL`
+adiciona uma origem HTTPS autorizada; o retorno de produção permanece no domínio
+principal.
 
 `INFINITEPAY_API_KEY` e `INFINITEPAY_HANDLE` são secrets somente das Edge
 Functions Supabase. Configure-os pelo Supabase CLI (`supabase secrets set`);

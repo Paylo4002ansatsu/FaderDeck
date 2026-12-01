@@ -88,7 +88,7 @@ test('signup and password reset call Supabase with the expected options', async 
     assert.deepEqual(signupCredentials, {
       email: 'new@example.com',
       password: 'secure-password',
-      options: { emailRedirectTo: 'https://fader-deck.vercel.app' },
+      options: { emailRedirectTo: 'https://faderdeck.com.br' },
     });
     assert.equal(signup.session, null);
     assert.deepEqual(resetArguments, ['new@example.com']);

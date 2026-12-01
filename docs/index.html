@@ -92,7 +92,7 @@
         <article class="plan-card plan-featured"><span class="platform-kicker">MAIS VERSÁTIL</span><h3>Plano Multi</h3><p class="plan-price"><small>R$</small> 50</p><p>Pagamento único · licença vitalícia</p><ul class="plan-features"><li>Ideal para setups completos e equipes.</li><li>Licença para <strong>2 computadores</strong>.</li><li>Todos os recursos do Plano Solo.</li></ul><button class="button button-primary plan-buy-button" type="button" data-checkout-plan="multi">Assinar Plano Multi (R$ 50)</button></article>
       </div>
       <p class="review-note">A diferença entre os planos é a quantidade de computadores ativados. Celulares e tablets conectam-se ao computador pela mesma rede local.</p>
-      <div class="checkout-portal-status"><p id="checkout-account-status" role="status" aria-live="polite">Entre na sua conta para comprar e consultar o status do pagamento.</p><button id="checkout-refresh-status" class="button button-secondary" type="button">Já paguei / Atualizar status</button><button id="checkout-account-open" class="button button-secondary" type="button">Entrar na minha conta</button></div>
+      <div class="checkout-portal-status"><p id="checkout-account-status" role="status" aria-live="polite">Entre na sua conta para comprar e consultar o status do pagamento.</p><button id="checkout-retry" class="button button-secondary" type="button" hidden>Tentar novamente</button><button id="checkout-resend-confirmation" class="button button-secondary" type="button" hidden>Reenviar confirmação de e-mail</button><button id="checkout-refresh-status" class="button button-secondary" type="button">Já paguei / Atualizar status</button><button id="checkout-account-open" class="button button-secondary" type="button">Entrar na minha conta</button></div>
     </section>
 
     <section class="faq section-wrap" id="faq"><div class="section-heading"><div><span class="eyebrow">PERGUNTAS FREQUENTES</span><h2>O essencial,<br><span class="muted-heading">sem mistério.</span></h2></div><p>Respostas baseadas no funcionamento e nos requisitos documentados do FaderDeck.</p></div><div class="faq-list">
@@ -128,6 +128,7 @@
         <button class="button button-primary auth-modal-submit" id="checkout-auth-submit" type="submit">Entrar</button>
       </form>
       <button id="checkout-auth-mode" class="account-link" type="button">Criar uma conta</button>
+      <button id="checkout-auth-resend" class="account-link" type="button" hidden>Reenviar confirmação de e-mail</button>
     </section>
   </div>
   <div class="auth-modal-backdrop" id="password-recovery-modal" hidden>

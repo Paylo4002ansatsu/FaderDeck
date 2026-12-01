@@ -101,12 +101,117 @@ test('fixed Solo/Multi prices and link payload are in centavos with single payme
     },
   ]);
   assert.deepEqual(payload.customer, { email: 'user@example.com' });
+  assert.deepEqual(payload.webhook, {
+    url: 'https://project.supabase.co/functions/v1/infinitepay-webhook',
+    events: ['paid'],
+  });
+  assert.equal(payload.webhook_url, undefined);
   assert.deepEqual(payload.options, { single_payment: true });
   assert.equal(
     infinitepay.extractCheckoutUrl({ link: 'https://checkout.infinitepay.io/pay/abc' }),
     'https://checkout.infinitepay.io/pay/abc',
   );
   assert.equal(infinitepay.extractCheckoutUrl({ link: 'https://attacker.example/pay/abc' }), null);
+});
+
+test('nested webhook identifiers are verified before fulfillment', async () => {
+  const [, , webhookModule] = await modulesPromise;
+  const fixture = webhookSupabaseFixture({
+    order_nsu: 'FD-nested',
+    user_id: 'user-1',
+    plan_type: 'solo',
+    amount_cents: 3000,
+    status: 'pending',
+    slug: null,
+  });
+  const handler = webhookModule.createInfinitePayWebhookHandler({
+    createPrivilegedClient: () => fixture.client,
+    getEnv: () => 'configured',
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ success: true, paid: true, amount: 3000 })),
+  });
+  const response = await handler(
+    webhookRequest({
+      data: { order_nsu: 'FD-nested', transaction_nsu: 'txn', invoice_slug: 'abc' },
+    }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(fixture.calls.rpc[0].args.p_order_nsu, 'FD-nested');
+});
+
+test('reconciliation checks the authenticated owner and verifies payment before fulfillment', async () => {
+  const { reconcilePayment } = await import('../supabase/functions/_shared/reconcile-payment.mjs');
+  const [, , webhookModule] = await modulesPromise;
+  const order = {
+    order_nsu: 'FD-reconcile',
+    user_id: 'user-1',
+    status: 'pending',
+    amount_cents: 3000,
+    transaction_nsu: null,
+    slug: 'abc',
+  };
+  const filters = [];
+  const rpc = [];
+  const supabase = {
+    from() {
+      const current = [];
+      return {
+        select() {
+          return this;
+        },
+        eq(column, value) {
+          current.push([column, value]);
+          return this;
+        },
+        order() {
+          return this;
+        },
+        limit() {
+          return this;
+        },
+        async maybeSingle() {
+          filters.push(current);
+          if (current.some(([key, value]) => key === 'user_id' && value !== order.user_id)) {
+            return { data: null, error: null };
+          }
+          return { data: order, error: null };
+        },
+      };
+    },
+    async rpc(name, args) {
+      rpc.push({ name, args });
+      return { data: { already_processed: false }, error: null };
+    },
+  };
+  let checks = 0;
+  const webhookHandler = webhookModule.createInfinitePayWebhookHandler({
+    createPrivilegedClient: () => supabase,
+    getEnv: () => 'configured',
+    fetchImpl: async () => {
+      checks += 1;
+      return new Response(JSON.stringify({ success: true, paid: true, amount: 3000 }));
+    },
+  });
+  const body = { order_nsu: order.order_nsu, transaction_nsu: 'txn', slug: 'abc' };
+  await assert.rejects(
+    reconcilePayment({ supabase, user: { id: 'other-user' }, body, webhookHandler }),
+    (error) => error.code === 'ORDER_NOT_FOUND',
+  );
+  assert.equal(checks, 0);
+  const result = await reconcilePayment({ supabase, user: { id: 'user-1' }, body, webhookHandler });
+  assert.deepEqual(result, { paid: true, order_nsu: 'FD-reconcile' });
+  assert.ok(filters[0].some(([key, value]) => key === 'user_id' && value === 'other-user'));
+  assert.equal(checks, 1);
+  assert.equal(rpc[0].name, 'fulfill_infinitepay_payment');
+  await assert.rejects(
+    reconcilePayment({
+      supabase,
+      user: { id: 'user-1' },
+      body: { order_nsu: order.order_nsu },
+      webhookHandler,
+    }),
+    (error) => error.code === 'PAYMENT_DETAILS_REQUIRED',
+  );
 });
 
 test('checkout creation inserts a pending order and saves a mocked InfinitePay link', async () => {

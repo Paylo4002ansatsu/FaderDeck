@@ -398,8 +398,8 @@ test('landing identifica a ilustração e inclui as capturas reais', () => {
   const styles = fs.readFileSync(path.join(root, 'docs/styles.css'), 'utf8');
 
   assert.deepEqual(siteIcon, desktopIcon);
-  assert.match(html, /rel="icon" href="faderdeck-icon\.png"/);
-  assert.match(html, /rel="apple-touch-icon" href="faderdeck-icon\.png"/);
+  assert.match(html, /rel="icon" href="\/favicon\.ico\?v=1"/);
+  assert.match(html, /rel="apple-touch-icon" href="\/faderdeck-icon\.png"/);
   assert.doesNotMatch(html, /logo\.svg|class="mini-mark">FD/);
   assert.match(html, /class="stage-hero" role="img"/);
   assert.match(html, /não é uma captura de tela do aplicativo/);

@@ -31,14 +31,20 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
 - `device-remove` (POST): revoga o dispositivo informado apenas nas licenças
   pertencentes ao usuário autenticado. Um dispositivo removido só volta a ser
   ativado mediante solicitação explícita, respeitando o limite do plano.
-- `create-checkout` (POST): exige JWT válido e `x-app-version` dentro da versão
+- `create-checkout` (POST): exige JWT válido, e-mail confirmado e `x-app-version` dentro da versão
   mínima suportada. Aceita somente `solo` ou `multi`, grava um pedido pendente e
   cria um link de pagamento único com valores fixos em centavos. O handle e a
   chave da InfinitePay são lidos exclusivamente dos secrets das Edge Functions.
+  A ação `reconcile` exige a mesma autenticação e consulta somente pedidos da
+  conta. Ela usa o `transaction_nsu` e o `slug` retornados pelo checkout para
+  verificar o pagamento antes de liberar a licença. Sem esses identificadores,
+  peça ao comprador que retorne pelo botão Continuar da InfinitePay.
 - `infinitepay-webhook` (POST): endpoint público da InfinitePay; publique-o com
   `--no-verify-jwt`. A notificação não é assinada e nunca é prova de pagamento:
   a função consulta `/payment_check`, exige `success = true`, `paid = true` e
-  compara `amount` (valor original em centavos) com o pedido. `paid_amount` pode
+  compara `amount` (valor original em centavos) com o pedido. O checkout solicita
+  o evento `paid` no objeto `webhook`, conforme a documentação da InfinitePay.
+  `paid_amount` pode
   incluir taxas de parcelamento e não é usado para a comparação. A RPC
   `fulfill_infinitepay_payment` atualiza pedido, ordem comercial, licença e
   trials em uma única transação, com idempotência por `order_nsu`.

@@ -69,6 +69,17 @@ export function createVersionRejection(appVersion, minVersion) {
   };
 }
 
+export function requireConfirmedEmail(user) {
+  if (user?.email_confirmed_at) return null;
+  return jsonResponse(
+    {
+      error: 'EMAIL_NOT_CONFIRMED',
+      message: 'Confirme seu e-mail antes de realizar uma compra.',
+    },
+    403,
+  );
+}
+
 export async function authorizeClientRequest(request, { minVersion, verifyJwt }) {
   const outdated = createVersionRejection(request.headers.get('x-app-version'), minVersion);
   if (outdated) return { response: jsonResponse(outdated, 426) };

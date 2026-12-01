@@ -1,4 +1,8 @@
-import { INFINITEPAY_PAYMENT_CHECK_URL, isConfirmedPayment, isNonEmptyString } from './infinitepay.mjs';
+import {
+  INFINITEPAY_PAYMENT_CHECK_URL,
+  isConfirmedPayment,
+  isNonEmptyString,
+} from './infinitepay.mjs';
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -30,9 +34,13 @@ export function createInfinitePayWebhookHandler({
       return jsonResponse({ error: 'Invalid webhook payload' }, 400);
     }
 
-    const orderNsu = textOrNull(payload.order_nsu);
-    const transactionNsu = textOrNull(payload.transaction_nsu);
-    const webhookSlug = textOrNull(payload.slug) ?? textOrNull(payload.invoice_slug);
+    const nested =
+      payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+        ? payload.data
+        : payload;
+    const orderNsu = textOrNull(nested.order_nsu);
+    const transactionNsu = textOrNull(nested.transaction_nsu);
+    const webhookSlug = textOrNull(nested.slug) ?? textOrNull(nested.invoice_slug);
     if (!orderNsu || !transactionNsu) {
       return jsonResponse({ error: 'Missing transaction identifiers' }, 400);
     }
@@ -102,13 +110,17 @@ export function createInfinitePayWebhookHandler({
           p_transaction_nsu: transactionNsu,
           p_slug: slug,
           p_capture_method:
-            textOrNull(paymentCheck.capture_method) ?? textOrNull(payload.capture_method),
-          p_receipt_url: textOrNull(payload.receipt_url),
+            textOrNull(paymentCheck.capture_method) ?? textOrNull(nested.capture_method),
+          p_receipt_url: textOrNull(nested.receipt_url),
           p_amount_cents: paymentCheck.amount,
         },
       );
       if (fulfillmentError) throw fulfillmentError;
-      return jsonResponse({ received: true, fulfilled: true, idempotent: fulfillment?.already_processed === true });
+      return jsonResponse({
+        received: true,
+        fulfilled: true,
+        idempotent: fulfillment?.already_processed === true,
+      });
     } catch (error) {
       logError('InfinitePay webhook processing failed', error);
       return jsonResponse({ error: 'Payment notification could not be processed' }, 500);

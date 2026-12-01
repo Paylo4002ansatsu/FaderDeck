@@ -11,13 +11,30 @@ const authMessage = document.querySelector('#checkout-auth-message');
 const authSubmit = document.querySelector('#checkout-auth-submit');
 const authModeToggle = document.querySelector('#checkout-auth-mode');
 const authDescription = document.querySelector('#checkout-auth-description');
-const returnedOrderNsu = new URLSearchParams(window.location.search).get('order_nsu');
+const retryButton = document.querySelector('#checkout-retry');
+const resendButton = document.querySelector('#checkout-resend-confirmation');
+const authResendButton = document.querySelector('#checkout-auth-resend');
+const returnParams = new URLSearchParams(window.location.search);
+const returnedOrderNsu = returnParams.get('order_nsu');
+const returnedTransactionNsu = returnParams.get('transaction_nsu');
+const returnedSlug = returnParams.get('slug');
+const siteOrigin = 'https://faderdeck.com.br';
 let authMode = 'login';
 let requestedPlan = null;
+let retryPlan = null;
+let confirmationEmail = null;
+let emailConfirmed = true;
+
+function offerConfirmation(email) {
+  confirmationEmail = email || null;
+  resendButton.hidden = !confirmationEmail;
+  authResendButton.hidden = !confirmationEmail;
+}
 
 function showStatus(message, state = 'info') {
   statusElement.textContent = message;
   statusElement.dataset.state = state;
+  retryButton.hidden = state !== 'error' || !retryPlan;
 }
 
 function setAuthMessage(message, state = 'error') {
@@ -120,11 +137,15 @@ async function startCheckout(planType) {
     openAuthModal(planType);
     return;
   }
+  if (!session.user?.email_confirmed_at) {
+    offerConfirmation(session.user?.email);
+    throw new Error('Confirme seu e-mail antes de realizar uma compra.');
+  }
   if (!['solo', 'multi'].includes(planType)) throw new Error('Plano inválido.');
 
   showStatus('Criando um link seguro de pagamento…');
   const appVersion = __FADERDECK_VERSION__;
-  const redirectUrl = new URL('/', window.location.origin);
+  const redirectUrl = new URL('/', siteOrigin);
   redirectUrl.searchParams.set('payment', 'complete');
   const { data, error } = await supabase.functions.invoke('create-checkout', {
     body: { plan_type: planType, redirect_url: redirectUrl.toString() },
@@ -159,6 +180,22 @@ async function readPaymentStatus() {
   const { data: orders, error: orderError } = await ordersQuery;
   if (orderError) throw orderError;
 
+  const order = orders?.[0];
+  if (order?.status === 'pending') {
+    const body = { action: 'reconcile', order_nsu: order.order_nsu };
+    if (returnedTransactionNsu) body.transaction_nsu = returnedTransactionNsu;
+    if (returnedSlug) body.slug = returnedSlug;
+    const { error } = await supabase.functions.invoke('create-checkout', {
+      body,
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'x-app-version': __FADERDECK_VERSION__,
+      },
+    });
+    if (error) throw await errorFromFunctionInvoke(error);
+    order.status = 'paid';
+  }
+
   const { data: licenses, error: licenseError } = await supabase
     .from('licenses')
     .select('plan_code, max_devices, status, valid_until')
@@ -167,7 +204,6 @@ async function readPaymentStatus() {
     .limit(1);
   if (licenseError) throw licenseError;
 
-  const order = orders?.[0];
   const license = licenses?.[0];
   if (order?.status === 'paid' && license) {
     const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
@@ -192,6 +228,7 @@ async function readPaymentStatus() {
 for (const button of document.querySelectorAll('[data-checkout-plan]')) {
   button.addEventListener('click', async () => {
     const planType = button.dataset.checkoutPlan;
+    retryPlan = planType;
     const buttons = [...document.querySelectorAll('[data-checkout-plan]')];
     buttons.forEach((item) => (item.disabled = true));
     try {
@@ -199,7 +236,7 @@ for (const button of document.querySelectorAll('[data-checkout-plan]')) {
     } catch (error) {
       showStatus(error.message, 'error');
     } finally {
-      buttons.forEach((item) => (item.disabled = false));
+      buttons.forEach((item) => (item.disabled = !emailConfirmed));
     }
   });
 }
@@ -215,6 +252,43 @@ document.querySelector('#checkout-refresh-status').addEventListener('click', asy
     button.disabled = false;
   }
 });
+
+retryButton.addEventListener('click', () => {
+  const button = [...document.querySelectorAll('[data-checkout-plan]')].find(
+    (item) => item.dataset.checkoutPlan === retryPlan,
+  );
+  if (button && !button.disabled) button.click();
+});
+
+async function resendConfirmation() {
+  if (!supabase || !confirmationEmail) {
+    const message = 'Informe seu e-mail no formulário de acesso para reenviar a confirmação.';
+    if (authModal.hidden) showStatus(message, 'error');
+    else setAuthMessage(message);
+    return;
+  }
+  resendButton.disabled = true;
+  authResendButton.disabled = true;
+  try {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: confirmationEmail,
+      options: { emailRedirectTo: `${siteOrigin}/` },
+    });
+    if (error) throw error;
+    const message = 'Enviamos um novo link de confirmação. Verifique sua caixa de entrada e spam.';
+    if (authModal.hidden) showStatus(message);
+    else setAuthMessage(message, 'success');
+  } catch (error) {
+    if (authModal.hidden) showStatus(authErrorMessage(error), 'error');
+    else setAuthMessage(authErrorMessage(error));
+  } finally {
+    resendButton.disabled = false;
+    authResendButton.disabled = false;
+  }
+}
+resendButton.addEventListener('click', resendConfirmation);
+authResendButton.addEventListener('click', resendConfirmation);
 
 document.querySelector('#checkout-account-open').addEventListener('click', () => openAuthModal());
 document.querySelector('#checkout-auth-close').addEventListener('click', closeAuthModal);
@@ -245,10 +319,11 @@ authForm.addEventListener('submit', async (event) => {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: 'https://fader-deck.vercel.app/' },
+        options: { emailRedirectTo: `${siteOrigin}/` },
       });
       if (error) throw error;
       if (!data.session) {
+        offerConfirmation(email);
         setAuthMessage(
           'Conta criada. Confirme seu e-mail pelo link enviado e depois volte para entrar.',
           'success',
@@ -265,7 +340,12 @@ authForm.addEventListener('submit', async (event) => {
     if (planType) await startCheckout(planType);
     else await readPaymentStatus();
   } catch (error) {
-    setAuthMessage(authErrorMessage(error));
+    const message = authErrorMessage(error);
+    if (/email not confirmed/i.test(String(error?.message || ''))) {
+      offerConfirmation(email);
+    }
+    if (authModal.hidden) showStatus(message, 'error');
+    else setAuthMessage(message);
   } finally {
     authSubmit.disabled = false;
     authSubmit.textContent = authMode === 'signup' ? 'Criar conta' : 'Entrar';
@@ -280,6 +360,16 @@ if (!supabase) {
   );
 } else {
   supabase.auth.onAuthStateChange((_event, session) => {
+    emailConfirmed = !session || Boolean(session.user?.email_confirmed_at);
+    for (const button of document.querySelectorAll('[data-checkout-plan]')) {
+      button.disabled = !emailConfirmed;
+    }
+    if (!emailConfirmed) {
+      offerConfirmation(session.user?.email);
+      showStatus('Confirme seu e-mail antes de realizar uma compra.', 'error');
+    } else if (session?.user?.email_confirmed_at) {
+      offerConfirmation(null);
+    }
     if (session?.user?.email) {
       document.querySelector('#checkout-account-open').textContent = 'Conta conectada';
     } else {

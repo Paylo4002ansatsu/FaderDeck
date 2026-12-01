@@ -26,15 +26,13 @@ export async function createCheckoutOrder({
   }
 
   const orderNsu = orderNsuFactory();
-  const insertResult = await supabase
-    .from('payment_orders')
-    .insert({
-      order_nsu: orderNsu,
-      user_id: user.id,
-      plan_type: planType,
-      amount_cents: plan.amountCents,
-      status: 'pending',
-    });
+  const insertResult = await supabase.from('payment_orders').insert({
+    order_nsu: orderNsu,
+    user_id: user.id,
+    plan_type: planType,
+    amount_cents: plan.amountCents,
+    status: 'pending',
+  });
   if (insertResult.error) throw insertResult.error;
 
   try {
@@ -55,34 +53,53 @@ export async function createCheckoutOrder({
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
-      throw new CheckoutServiceError('O provedor não conseguiu criar o checkout.', 502, 'PROVIDER_ERROR');
+      throw new CheckoutServiceError(
+        'O provedor não conseguiu criar o checkout.',
+        502,
+        'PROVIDER_ERROR',
+      );
     }
 
     let responseBody;
     try {
       responseBody = await response.json();
     } catch {
-      throw new CheckoutServiceError('Resposta inválida do provedor de pagamento.', 502, 'PROVIDER_ERROR');
+      throw new CheckoutServiceError(
+        'Resposta inválida do provedor de pagamento.',
+        502,
+        'PROVIDER_ERROR',
+      );
     }
     const checkoutUrl = extractCheckoutUrl(responseBody);
     if (!checkoutUrl) {
-      throw new CheckoutServiceError('O provedor não retornou um link de checkout válido.', 502, 'PROVIDER_ERROR');
+      throw new CheckoutServiceError(
+        'O provedor não retornou um link de checkout válido.',
+        502,
+        'PROVIDER_ERROR',
+      );
     }
 
     const updateResult = await supabase
       .from('payment_orders')
-      .update({ checkout_url: checkoutUrl, slug: typeof responseBody.slug === 'string' ? responseBody.slug : null })
+      .update({
+        checkout_url: checkoutUrl,
+        slug: typeof responseBody.slug === 'string' ? responseBody.slug : null,
+      })
       .eq('order_nsu', orderNsu)
       .eq('user_id', user.id);
     if (updateResult.error) throw updateResult.error;
 
     return { checkout_url: checkoutUrl, order_nsu: orderNsu };
   } catch (error) {
-    await supabase
+    const cancellation = await supabase
       .from('payment_orders')
       .update({ status: 'canceled' })
       .eq('order_nsu', orderNsu)
-      .eq('user_id', user.id);
+      .eq('user_id', user.id)
+      .eq('status', 'pending');
+    if (cancellation.error) {
+      console.error('Failed to cancel checkout order', cancellation.error);
+    }
     throw error;
   }
 }

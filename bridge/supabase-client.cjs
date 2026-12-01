@@ -12,7 +12,7 @@ const EDGE_FUNCTIONS = new Set([
   'create-checkout',
 ]);
 const PUBLIC_ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY'];
-const AUTH_REDIRECT_URL = 'https://fader-deck.vercel.app';
+const AUTH_REDIRECT_URL = 'https://faderdeck.com.br';
 let client;
 let clientUrl;
 let clientKey;

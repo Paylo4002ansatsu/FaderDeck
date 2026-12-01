@@ -51,7 +51,7 @@ export function buildCheckoutPayload({
     order_nsu: orderNsu,
     items: [{ quantity: 1, price: plan.amountCents, description: plan.description }],
     customer: { email: customerEmail.trim().toLowerCase() },
-    webhook_url: webhookUrl,
+    webhook: { url: webhookUrl, events: ['paid'] },
     redirect_url: redirectUrl,
     options: { single_payment: true },
   };
