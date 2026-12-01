@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { trapDialogKeys } from './dialog.js';
 
 const feedback = document.querySelector('#auth-feedback');
 const feedbackMessage = document.querySelector('#auth-feedback-message');
@@ -8,6 +9,7 @@ const recoveryError = document.querySelector('#password-recovery-error');
 const recoverySubmit = document.querySelector('#password-recovery-submit');
 const newPasswordInput = document.querySelector('#new-password');
 const confirmPasswordInput = document.querySelector('#confirm-new-password');
+let recoveryOpener = null;
 const queryParams = new URLSearchParams(window.location.search);
 const hashParams = new URLSearchParams(window.location.hash.slice(1));
 const callbackType = queryParams.get('type') || hashParams.get('type') || '';
@@ -53,6 +55,7 @@ function clearAuthCallbackUrl() {
 }
 
 function showPasswordRecoveryModal() {
+  if (recoveryModal.hidden) recoveryOpener = document.activeElement;
   recoveryModal.hidden = false;
   document.body.classList.add('auth-modal-open');
   window.requestAnimationFrame(() => newPasswordInput.focus());
@@ -65,7 +68,16 @@ function closePasswordRecoveryModal() {
   recoveryError.textContent = '';
   recoveryError.hidden = true;
   confirmPasswordInput.setCustomValidity('');
+  if (recoveryOpener?.isConnected) recoveryOpener.focus();
+  recoveryOpener = null;
 }
+
+document
+  .querySelector('#password-recovery-close')
+  .addEventListener('click', closePasswordRecoveryModal);
+recoveryModal.addEventListener('keydown', (event) =>
+  trapDialogKeys(event, recoveryModal, closePasswordRecoveryModal),
+);
 
 function callbackFailureMessage(error) {
   const message = String(error?.message || '').toLowerCase();

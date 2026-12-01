@@ -63,7 +63,7 @@ test('published and installed guides link home and include their Windows guide a
   const imageSources = [...docsGuide.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(
     (match) => match[1],
   );
-  assert.deepEqual(imageSources.sort(), ['faderdeck-icon.png', 'guia-assets/loopmidi-window.png']);
+  assert.deepEqual(imageSources.sort(), ['faderdeck-icon.png']);
   assert.doesNotMatch(docsGuide, /REAPER|Ableton Live|FL Studio|Cubase/);
 
   for (const imageName of requiredImages) {
@@ -88,7 +88,7 @@ test('guide documents verified Windows setup and all requested DAWs without inve
     'Ferramentas → Mapear MIDI',
     'loopMIDI',
     'Ilustração esquemática',
-    'Captura real',
+    'Referência externa',
   ]) {
     assert.ok(guide.includes(requiredText), `Conteúdo obrigatório ausente: ${requiredText}`);
   }

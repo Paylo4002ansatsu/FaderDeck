@@ -1,4 +1,5 @@
 import { supabase } from './auth-callback.js';
+import { trapDialogKeys } from './dialog.js';
 
 const statusBar = document.querySelector('.checkout-portal-status');
 const statusElement = document.querySelector('#checkout-account-status');
@@ -35,6 +36,7 @@ let returnedTransactionNsu = returnParams.get('transaction_nsu');
 let returnedSlug = returnParams.get('slug');
 let returnPending = returnParams.get('payment') === 'complete';
 const siteOrigin = 'https://faderdeck.com.br';
+const legalVersion = '2026-12-01';
 const linkLifetimeMs = 60 * 60 * 1000;
 const resendCooldownMs = 60 * 1000;
 let authMode = 'signup';
@@ -52,6 +54,7 @@ let resendUntil = 0;
 let resendTimer = null;
 let pendingTimer = null;
 let lookupGeneration = 0;
+let modalOpener = null;
 
 function setFeedback(message = '', state = 'info') {
   statusFeedback.textContent = message;
@@ -135,9 +138,10 @@ function setAuthMode(mode) {
   authName.disabled = !signingUp || loggedIn;
   authEmail.disabled = loggedIn;
   authPassword.disabled = loggedIn;
-  termsWrap.hidden = !signingUp;
-  terms.required = signingUp && !loggedIn;
-  terms.disabled = !signingUp || loggedIn;
+  const needsAcceptance = (signingUp && !loggedIn) || Boolean(requestedPlan);
+  termsWrap.hidden = !needsAcceptance;
+  terms.required = needsAcceptance;
+  terms.disabled = !needsAcceptance;
   authPassword.autocomplete = signingUp ? 'new-password' : 'current-password';
   document.querySelector('#checkout-password-label').textContent = signingUp
     ? 'Crie uma senha'
@@ -160,6 +164,7 @@ function setAuthMode(mode) {
 }
 
 function openAuthModal(planType = null) {
+  if (authModal.hidden) modalOpener = document.activeElement;
   requestedPlan = planType;
   activePlan = null;
   licenseCheckReady = !currentUser;
@@ -178,6 +183,8 @@ function closeAuthModal() {
   modalLookupGeneration += 1;
   setAuthMessage('');
   setAuthMode('login');
+  if (modalOpener?.isConnected) modalOpener.focus();
+  modalOpener = null;
 }
 
 function authErrorMessage(error) {
@@ -380,6 +387,11 @@ async function startCheckout(planType, popup) {
   if (!popup || popup.closed) {
     throw new Error('Não foi possível abrir o checkout. Permita pop-ups e tente novamente.');
   }
+
+  const { error: acceptanceError } = await supabase.auth.updateUser({
+    data: { legal_acceptance: { version: legalVersion, accepted_at: new Date().toISOString() } },
+  });
+  if (acceptanceError) throw new Error('Não foi possível registrar o aceite. Tente novamente.');
 
   const appVersion = __FADERDECK_VERSION__;
   const redirectUrl = new URL('/', siteOrigin);
@@ -613,6 +625,7 @@ authModeToggle.addEventListener('click', () =>
 authModal.addEventListener('click', (event) => {
   if (event.target === authModal) closeAuthModal();
 });
+authModal.addEventListener('keydown', (event) => trapDialogKeys(event, authModal, closeAuthModal));
 authForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!supabase) {
@@ -635,7 +648,13 @@ authForm.addEventListener('submit', async (event) => {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: `${siteOrigin}/`, data: { full_name: authName.value.trim() } },
+        options: {
+          emailRedirectTo: `${siteOrigin}/`,
+          data: {
+            full_name: authName.value.trim(),
+            legal_acceptance: { version: legalVersion, accepted_at: new Date().toISOString() },
+          },
+        },
       });
       if (error) throw error;
       if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {

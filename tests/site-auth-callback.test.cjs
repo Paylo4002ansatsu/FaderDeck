@@ -139,6 +139,8 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     popups: [],
     popupBlocked: false,
     checkoutUrl: 'https://checkout.infinitepay.io/test/link',
+    acceptances: [],
+    acceptanceError: null,
   };
   function query(table) {
     let rows = state[table === 'payment_orders' ? 'orders' : 'licenses'];
@@ -170,6 +172,10 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     auth: {
       getSession: async () => ({ data: { session: currentSession }, error: null }),
       getUser: async () => ({ data: { user: currentUser }, error: null }),
+      updateUser: async (value) => {
+        state.acceptances.push(value.data.legal_acceptance);
+        return { error: state.acceptanceError };
+      },
       signInWithPassword: async () => {
         currentUser = { id: 'user', email: 'buyer@example.com', email_confirmed_at: 'confirmed' };
         currentSession = { access_token: 'test', user: currentUser };
@@ -236,10 +242,11 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
       return popup;
     },
   };
-  vm.runInNewContext(checkout.replace("import { supabase } from './auth-callback.js';", ''), {
+  vm.runInNewContext(checkout.replace(/^import .*;\n/gm, ''), {
     document,
     window,
     supabase,
+    trapDialogKeys() {},
     URL,
     URLSearchParams,
     __FADERDECK_VERSION__: '1.0.12',

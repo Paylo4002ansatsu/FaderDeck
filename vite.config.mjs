@@ -23,6 +23,7 @@ export default defineConfig({
         windowsGuide: path.join(repositoryRoot, 'docs/guia-midi-windows.html'),
         terms: path.join(repositoryRoot, 'docs/termos.html'),
         privacy: path.join(repositoryRoot, 'docs/privacidade.html'),
+        refunds: path.join(repositoryRoot, 'docs/reembolso.html'),
       },
     },
   },

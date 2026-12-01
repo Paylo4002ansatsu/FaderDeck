@@ -6,21 +6,23 @@ Esta pasta contém a landing estática do FaderDeck, publicada pela Vercel.
 
 ## Conteúdo
 
-A página apresenta o produto e sua interface real, benefícios, fluxo de configuração, compatibilidade documentada para Windows/macOS, downloads existentes, ofertas comerciais planejadas, perguntas frequentes e informações de rodapé. O Hero recupera a composição visual anterior do modo palco, identificada como ilustração e não como captura real. A captura desktop real está na seção de recursos e mantém sua proporção original; ela mostra explicitamente o estado “SEM PONTE”. Onde faltam capturas adequadas, a página mostra um placeholder dimensionado em 9:19 para o painel no celular.
+A página apresenta o produto, benefícios, fluxo de configuração, compatibilidade documentada para Windows/macOS, downloads, planos, perguntas frequentes e informações de rodapé. O Hero é identificado como ilustração. A seção de recursos inclui capturas do painel desktop e do controlador no celular.
 
 O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. Os novos links de pagamento são válidos por uma hora; após esse prazo, é necessário gerar outro link. A compra exige e-mail confirmado no Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada após consulta `payment_check` pelo servidor e execução da RPC transacional. O retorno do checkout fornece identificadores para reconciliação, mas nunca é usado como prova de pagamento. Se o webhook não chegar, o comprador deve usar **Continuar** na InfinitePay para retornar com os identificadores e depois verificar o pagamento no portal; somente o número do pedido não é suficiente para a consulta à InfinitePay.
 
-O modal permite cadastro ou acesso à conta antes do pagamento e apresenta os [Termos de uso](termos.html) e a [Política de privacidade](privacidade.html). Uma licença ativa impede a compra do mesmo plano ou de um plano inferior; o upgrade de Solo para Multi cobra o valor integral do Multi e atualiza a licença existente após a confirmação, preservando os dispositivos.
+O modal permite cadastro ou acesso à conta antes do pagamento e apresenta os [Termos de uso](termos.html), a [Política de privacidade](privacidade.html) e a [Política de reembolso](reembolso.html). O aceite no cadastro e no checkout é salvo em `user_metadata.legal_acceptance`, com versão e horário do dispositivo; o registro é substituível pelo usuário e não é prova imutável nem usa horário confiável do servidor. Uma licença ativa impede a compra do mesmo plano ou de um plano inferior; o upgrade de Solo para Multi cobra o valor integral do Multi e atualiza a licença existente após a confirmação, preservando os dispositivos.
+
+Ao alterar os documentos sujeitos a aceite, atualize a versão `legalVersion` em `checkout.js` e mantenha uma cópia histórica dos documentos. A foto de terceiros do loopMIDI não é publicada no site; o guia aponta para sua fonte. As capturas do FaderDeck ainda exigem confirmação da titularidade e autorização dos eventuais elementos de terceiros nelas presentes.
 
 ## Arquivos
 
 - `index.html`: conteúdo da landing e hrefs existentes de download.
-- `styles.css`: estilo visual, responsividade e fontes locais Inter/IBM Plex Mono.
+- `styles.css`: estilo visual e responsividade; usa fontes instaladas no dispositivo.
 - `app.js`: CTA inteligente, seleção de instalador e menu móvel acessível.
 - `checkout.js`: autenticação do portal, criação de checkout pelo Supabase, retorno de pagamento e consulta do status por RLS.
 - `platform-detection.js`: detecção de plataforma e arquitetura, preservada.
-- `assets/product/`: captura real desktop do painel; estado sem ponte indicado no texto alternativo e na legenda. Capturas pendentes estão marcadas por placeholders com proporções indicadas.
-- `guia-midi-windows.html`, `guia-midi-windows.css` e `guia-assets/`: tutorial visual de Windows, folha de estilo externa e capturas associadas.
+- `images/`: capturas do painel desktop e do controlador no celular.
+- `guia-midi-windows.html` e `guia-midi-windows.css`: tutorial visual de Windows e folha de estilo.
 - `public/favicon.ico`: ícone da marca em 32 × 32 pixels para as abas do navegador.
 - `public/faderdeck-icon.png`: ícone de marca usado como favicon e publicado em URL estável para compartilhamento.
 

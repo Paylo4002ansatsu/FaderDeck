@@ -97,7 +97,7 @@ function setupMobileMenu() {
   });
   nav.querySelectorAll('a').forEach((link) => link.addEventListener('click', close));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
       close();
       toggle.focus();
     }

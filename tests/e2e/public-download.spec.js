@@ -140,6 +140,37 @@ test('plan comparison and real screenshots remain usable on desktop and mobile',
   }
 });
 
+test('feature cards have matching dimensions and plan buttons stay aligned', async ({ page }) => {
+  for (const width of [320, 390, 720, 721, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/#recursos');
+    await page.mouse.move(0, 0);
+    const cards = await page.locator('.feature-card').evaluateAll((elements) =>
+      elements.map((element) => {
+        const { width, height, top } = element.getBoundingClientRect();
+        return { width, height, top };
+      }),
+    );
+    expect(cards).toHaveLength(3);
+    for (const card of cards.slice(1)) {
+      expect(Math.abs(card.width - cards[0].width)).toBeLessThan(1);
+      expect(Math.abs(card.height - cards[0].height)).toBeLessThan(1);
+      if (width > 720) expect(Math.abs(card.top - cards[0].top)).toBeLessThan(1);
+    }
+    if (width > 720) {
+      const buttons = await page
+        .locator('.plan-buy-button')
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().bottom),
+        );
+      expect(Math.abs(buttons[0] - buttons[1])).toBeLessThan(1);
+    }
+    expect(
+      await page.locator('html').evaluate((element) => element.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+});
+
 test('MIDI mapping tip remains readable on desktop and mobile', async ({ page }) => {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });

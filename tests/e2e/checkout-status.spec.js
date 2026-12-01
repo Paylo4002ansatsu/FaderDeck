@@ -13,6 +13,9 @@ async function mockSupabase(page) {
       licenses: [],
       failCheckout: false,
       duplicateEmail: false,
+      acceptanceError: false,
+      acceptances: [],
+      signups: [],
       calls: [],
     };
     const supabase = {
@@ -23,13 +26,19 @@ async function mockSupabase(page) {
         },
         getSession: async () => ({ data: { session }, error: null }),
         getUser: async () => ({ data: { user }, error: null }),
-        signUp: async () =>
-          state.duplicateEmail
+        signUp: async (options) => {
+          state.signups.push(options);
+          return state.duplicateEmail
             ? {
                 data: {},
                 error: { code: 'user_already_exists', message: 'User already registered' },
               }
-            : { data: { session: null, user: { identities: [{}] } }, error: null },
+            : { data: { session: null, user: { identities: [{}] } }, error: null };
+        },
+        updateUser: async ({ data }) => {
+          state.acceptances.push(data.legal_acceptance);
+          return { error: state.acceptanceError ? { message: 'Falha ao salvar' } : null };
+        },
         resend: async () => ({ error: null }),
         signOut: async () => {
           session = null;
@@ -137,6 +146,7 @@ test('checkout bar switches between the five user states and retains actionable 
 
   await page.evaluate(() => (window.__checkoutTest.state.failCheckout = true));
   await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+  await page.getByLabel(/Li e aceito/).check();
   await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
   await expect(bar).toHaveAttribute('data-state', 'error');
   await expect(bar).toContainText('Falha ao criar checkout.');
@@ -146,6 +156,7 @@ test('checkout bar switches between the five user states and retains actionable 
   await page.evaluate(() => (window.__checkoutTest.state.failCheckout = false));
   await page.getByRole('button', { name: 'Fechar', exact: true }).click();
   await bar.getByRole('button', { name: 'Tentar novamente' }).click();
+  await page.getByLabel(/Li e aceito/).check();
   const popupPromise = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Continuar para pagamento' }).click();
   const popup = await popupPromise;
@@ -184,6 +195,7 @@ test('checkout blocks owned plans and allows Solo to Multi upgrade', async ({ pa
   await expect(modal.getByRole('button', { name: 'Continuar para pagamento' })).toBeDisabled();
   await modal.getByLabel(/Plano Multi/).check();
   await expect(modal.getByText('Upgrade disponível')).toBeVisible();
+  await modal.getByLabel(/Li e aceito/).check();
   const popupPromise = page.waitForEvent('popup');
   await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
   const popup = await popupPromise;
@@ -219,6 +231,98 @@ test('duplicate signup switches to login while preserving the selected plan', as
   );
   await expect(modal.getByLabel('Senha', { exact: true })).toBeVisible();
   await expect(modal.getByLabel(/Plano Multi/)).toBeChecked();
+});
+
+test('signup records versioned acceptance even when email confirmation is required', async ({
+  page,
+}) => {
+  await mockSupabase(page);
+  await page.goto('/#planos');
+  await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+  const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+  await modal.getByLabel('Nome completo').fill('Pessoa de teste');
+  await modal.getByLabel('E-mail').fill('buyer@example.com');
+  await modal.getByLabel('Crie uma senha').fill('test-password');
+  await modal.getByLabel(/Li e aceito/).check();
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  await expect(modal).toContainText('Conta criada. Confirme seu e-mail');
+  const acceptance = await page.evaluate(
+    () => window.__checkoutTest.state.signups[0].options.data.legal_acceptance,
+  );
+  expect(acceptance.version).toBe('2026-12-01');
+  expect(Number.isFinite(Date.parse(acceptance.accepted_at))).toBe(true);
+});
+
+test('checkout requires acceptance and stops if recording it fails', async ({ page }) => {
+  await mockSupabase(page);
+  await page.goto('/#planos');
+  await page.evaluate(() => {
+    window.__checkoutTest.signIn({
+      id: 'user',
+      email: 'buyer@example.com',
+      email_confirmed_at: 'yes',
+    });
+    window.__checkoutTest.state.acceptanceError = true;
+  });
+  await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+  const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  expect(await page.evaluate(() => window.__checkoutTest.state.calls.length)).toBe(0);
+  await modal.getByLabel(/Li e aceito/).check();
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
+  await expect(modal).toContainText('Não foi possível registrar o aceite');
+  expect(await page.evaluate(() => window.__checkoutTest.state.calls.length)).toBe(0);
+});
+
+test('checkout traps keyboard focus and Escape returns focus to opener', async ({ page }) => {
+  await mockSupabase(page);
+  await page.goto('/#planos');
+  const opener = page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' });
+  await opener.click();
+  const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+  const close = modal.getByRole('button', { name: 'Fechar', exact: true });
+  await close.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(modal.getByRole('button', { name: /Já comprou/ })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('checkout labels and disabled button meet 4.5 contrast on their solid backgrounds', async ({
+  page,
+}) => {
+  await mockSupabase(page);
+  await page.goto('/#planos');
+  await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+  const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
+  const contrast = async (selector, backgroundSelector) =>
+    modal.locator(selector).evaluate((element, bgSelector) => {
+      const read = (color) => color.match(/\d+/g).slice(0, 3).map(Number);
+      const luminance = (color) => {
+        const [r, g, b] = color.map((v) => {
+          v /= 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const text = luminance(read(window.getComputedStyle(element).color));
+      const background = luminance(
+        read(window.getComputedStyle(element.closest(bgSelector)).backgroundColor),
+      );
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+    }, backgroundSelector);
+  expect(
+    await contrast('label[for="checkout-auth-email"]', '.checkout-card'),
+  ).toBeGreaterThanOrEqual(4.5);
+  await modal.getByRole('button', { name: 'Continuar para pagamento' }).evaluate((element) => {
+    element.disabled = true;
+  });
+  await expect
+    .poll(() => contrast('#checkout-auth-submit', '#checkout-auth-submit'))
+    .toBeGreaterThanOrEqual(4.5);
 });
 
 test('contextual actions remain readable on mobile', async ({ page }) => {

@@ -51,7 +51,7 @@ export default [
     },
   },
   {
-    files: ['docs/auth-callback.js', 'docs/checkout.js'],
+    files: ['docs/auth-callback.js', 'docs/checkout.js', 'docs/dialog.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...(globals.browser || {}), __FADERDECK_VERSION__: 'readonly' },

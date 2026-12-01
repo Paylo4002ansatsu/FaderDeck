@@ -183,13 +183,9 @@ test('Mac architecture hints do not bypass the macOS version-specific installer 
   );
 });
 
-test('landing uses local brand fonts and a readable responsive type scale', () => {
+test('landing uses system fonts and a readable responsive type scale', () => {
   assert.doesNotMatch(siteStyles, /fonts\.googleapis\.com/);
-  assert.match(siteStyles, /font-family:Inter;src:url\("assets\/fonts\/inter-400\.woff2"\)/);
-  assert.match(
-    siteStyles,
-    /font-family:"IBM Plex Mono";src:url\("assets\/fonts\/ibm-plex-mono-400\.woff2"\)/,
-  );
+  assert.doesNotMatch(siteStyles, /@font-face/);
   assert.match(siteStyles, /body\{[^}]*font-size:16px;line-height:1\.7/s);
   assert.match(siteStyles, /\.feature-card p,\s*\.tray-copy p,[\s\S]*?font-size: 14px/s);
   assert.match(siteStyles, /\.feature-grid \{ grid-template-columns: 1fr; \}/);
