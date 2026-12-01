@@ -40,6 +40,7 @@ export function buildCheckoutPayload({
   customerEmail,
   webhookUrl,
   redirectUrl,
+  now = Date.now,
 }) {
   const plan = getPlan(planType);
   if (!plan) throw new CheckoutServiceError('Plano inválido.', 400, 'INVALID_PLAN');
@@ -53,7 +54,7 @@ export function buildCheckoutPayload({
     customer: { email: customerEmail.trim().toLowerCase() },
     webhook: { url: webhookUrl, events: ['paid'] },
     redirect_url: redirectUrl,
-    options: { single_payment: true },
+    options: { single_payment: true, valid_until: new Date(now() + 60 * 60 * 1000).toISOString() },
   };
 }
 

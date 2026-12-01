@@ -92,6 +92,7 @@ test('fixed Solo/Multi prices and link payload are in centavos with single payme
     customerEmail: 'USER@example.com',
     webhookUrl: 'https://project.supabase.co/functions/v1/infinitepay-webhook',
     redirectUrl: 'https://fader-deck.vercel.app/?payment=complete',
+    now: () => Date.parse('2026-01-01T10:00:00Z'),
   });
   assert.deepEqual(payload.items, [
     {
@@ -106,7 +107,10 @@ test('fixed Solo/Multi prices and link payload are in centavos with single payme
     events: ['paid'],
   });
   assert.equal(payload.webhook_url, undefined);
-  assert.deepEqual(payload.options, { single_payment: true });
+  assert.deepEqual(payload.options, {
+    single_payment: true,
+    valid_until: '2026-01-01T11:00:00.000Z',
+  });
   assert.equal(
     infinitepay.extractCheckoutUrl({ link: 'https://checkout.infinitepay.io/pay/abc' }),
     'https://checkout.infinitepay.io/pay/abc',
@@ -219,6 +223,7 @@ test('checkout creation inserts a pending order and saves a mocked InfinitePay l
   const fixture = checkoutSupabaseFixture();
   let requestUrl;
   let requestOptions;
+  const before = Date.now();
   const result = await checkoutService.createCheckoutOrder({
     supabase: fixture.client,
     user: { id: 'user-1' },
@@ -247,7 +252,10 @@ test('checkout creation inserts a pending order and saves a mocked InfinitePay l
   const requestBody = JSON.parse(requestOptions.body);
   assert.equal(requestBody.order_nsu, 'FD-test-aaaaaaaa');
   assert.equal(requestBody.items[0].price, 3000);
-  assert.deepEqual(requestBody.options, { single_payment: true });
+  assert.equal(requestBody.options.single_payment, true);
+  const expiration = Date.parse(requestBody.options.valid_until);
+  assert.ok(expiration >= before + 60 * 60 * 1000);
+  assert.ok(expiration <= Date.now() + 60 * 60 * 1000);
   assert.deepEqual(fixture.inserted, [
     {
       order_nsu: 'FD-test-aaaaaaaa',

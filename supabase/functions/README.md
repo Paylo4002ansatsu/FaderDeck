@@ -33,7 +33,7 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
   ativado mediante solicitação explícita, respeitando o limite do plano.
 - `create-checkout` (POST): exige JWT válido, e-mail confirmado e `x-app-version` dentro da versão
   mínima suportada. Aceita somente `solo` ou `multi`, grava um pedido pendente e
-  cria um link de pagamento único com valores fixos em centavos. O handle e a
+  cria um link de pagamento único, válido por uma hora, com valores fixos em centavos. O handle e a
   chave da InfinitePay são lidos exclusivamente dos secrets das Edge Functions.
   A ação `reconcile` exige a mesma autenticação e consulta somente pedidos da
   conta. Ela usa o `transaction_nsu` e o `slug` retornados pelo checkout para
