@@ -7,7 +7,7 @@ import {
   readJsonObject,
 } from '../_shared/auth.ts';
 import { CheckoutServiceError, getPlan } from '../_shared/infinitepay.mjs';
-import { createCheckoutOrder } from '../_shared/checkout-service.mjs';
+import { assertCheckoutEligible, createCheckoutOrder } from '../_shared/checkout-service.mjs';
 import { createInfinitePayWebhookHandler } from '../_shared/infinitepay-webhook-handler.mjs';
 import { reconcilePayment } from '../_shared/reconcile-payment.mjs';
 import { requireConfirmedEmail } from '../_shared/request-security.mjs';
@@ -83,6 +83,7 @@ Deno.serve(async (request: Request) => {
     const orderNsu = `FD-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
     const redirectUrl = createRedirectUrl(body.redirect_url, orderNsu);
     const customer = await ensureCustomer(supabase, user);
+    await assertCheckoutEligible({ supabase, customerId: customer.id, planType });
     const supabaseUrl = Deno.env.get('SUPABASE_URL')?.replace(/\/+$/, '');
     if (!supabaseUrl) throw new HttpError(503, 'O checkout está temporariamente indisponível.');
 

@@ -80,6 +80,37 @@ async function responseJson(response) {
   return { status: response.status, body: await response.json() };
 }
 
+test('active licenses block duplicate purchases but permit Solo to Multi upgrade', async () => {
+  const [, { assertCheckoutEligible }] = await modulesPromise;
+  let licenses = [];
+  const supabase = {
+    from(table) {
+      assert.equal(table, 'licenses');
+      return {
+        select() {
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: licenses, error: null }).then(resolve, reject);
+        },
+      };
+    },
+  };
+  const check = (planType) =>
+    assertCheckoutEligible({ supabase, customerId: 'customer', planType, now: Date.now() });
+  licenses = [{ plan_code: 'solo_30', valid_from: '2020-01-01', valid_until: null }];
+  await assert.rejects(check('solo'), /Esta conta já possui a licença Solo ativa/);
+  await check('multi');
+  licenses.push({ plan_code: 'multi_50', valid_from: '2020-01-01', valid_until: null });
+  await assert.rejects(check('solo'), /Esta conta já possui a licença Multi ativa/);
+  await assert.rejects(check('multi'), /Esta conta já possui a licença Multi ativa/);
+  licenses = [{ plan_code: 'multi_50', valid_from: '2020-01-01', valid_until: '2021-01-01' }];
+  await check('solo');
+});
+
 test('fixed Solo/Multi prices and link payload are in centavos with single payment', async () => {
   const [infinitepay] = await modulesPromise;
   assert.equal(infinitepay.getPlan('solo').amountCents, 3000);

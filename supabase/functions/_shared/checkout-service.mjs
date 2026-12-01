@@ -7,6 +7,33 @@ import {
   INFINITEPAY_LINKS_URL,
 } from './infinitepay.mjs';
 
+export async function assertCheckoutEligible({ supabase, customerId, planType, now = Date.now() }) {
+  const { data, error } = await supabase
+    .from('licenses')
+    .select('plan_code, valid_from, valid_until')
+    .eq('customer_id', customerId)
+    .eq('status', 'active');
+  if (error) throw error;
+
+  const active = (data || []).filter(
+    (license) =>
+      Date.parse(license.valid_from) <= now &&
+      (license.valid_until === null || Date.parse(license.valid_until) > now),
+  );
+  const plan = active.some((license) => license.plan_code === 'multi_50')
+    ? 'Multi'
+    : active.some((license) => license.plan_code === 'solo_30') && planType === 'solo'
+      ? 'Solo'
+      : null;
+  if (plan) {
+    throw new CheckoutServiceError(
+      `Esta conta já possui a licença ${plan} ativa.`,
+      409,
+      'LICENSE_ALREADY_ACTIVE',
+    );
+  }
+}
+
 export async function createCheckoutOrder({
   supabase,
   user,

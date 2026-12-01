@@ -7,8 +7,16 @@ const authModal = document.querySelector('#checkout-auth-modal');
 const authForm = document.querySelector('#checkout-auth-form');
 const authEmail = document.querySelector('#checkout-auth-email');
 const authPassword = document.querySelector('#checkout-auth-password');
-const authConfirm = document.querySelector('#checkout-auth-confirm');
-const authConfirmWrap = document.querySelector('#checkout-auth-confirm-wrap');
+const authName = document.querySelector('#checkout-auth-name');
+const authNameWrap = document.querySelector('#checkout-name-wrap');
+const authFields = document.querySelector('#checkout-auth-fields');
+const terms = document.querySelector('#checkout-terms');
+const termsWrap = document.querySelector('#checkout-terms-wrap');
+const signedIn = document.querySelector('#checkout-signed-in');
+const signedInEmail = document.querySelector('#checkout-signed-in-email');
+const switchAccount = document.querySelector('#checkout-switch-account');
+const upgradeBadge = document.querySelector('#checkout-upgrade');
+const planInputs = [...document.querySelectorAll('input[name="checkout-plan"]')];
 const authMessage = document.querySelector('#checkout-auth-message');
 const authSubmit = document.querySelector('#checkout-auth-submit');
 const authModeToggle = document.querySelector('#checkout-auth-mode');
@@ -29,8 +37,11 @@ let returnPending = returnParams.get('payment') === 'complete';
 const siteOrigin = 'https://faderdeck.com.br';
 const linkLifetimeMs = 60 * 60 * 1000;
 const resendCooldownMs = 60 * 1000;
-let authMode = 'login';
+let authMode = 'signup';
 let requestedPlan = null;
+let activePlan = null;
+let modalLookupGeneration = 0;
+let licenseCheckReady = false;
 let confirmationEmail = null;
 let currentUser = null;
 let pendingOrder = null;
@@ -115,32 +126,56 @@ function setAuthMessage(message, state = 'error') {
 function setAuthMode(mode) {
   authMode = mode;
   const signingUp = mode === 'signup';
-  authConfirmWrap.hidden = !signingUp;
-  authConfirm.required = signingUp;
-  authConfirm.disabled = !signingUp;
+  const loggedIn = Boolean(currentUser);
+  authFields.hidden = loggedIn;
+  signedIn.hidden = !loggedIn;
+  signedInEmail.textContent = loggedIn ? `Conectado como ${currentUser.email}` : '';
+  authNameWrap.hidden = !signingUp;
+  authName.required = signingUp && !loggedIn;
+  authName.disabled = !signingUp || loggedIn;
+  authEmail.disabled = loggedIn;
+  authPassword.disabled = loggedIn;
+  termsWrap.hidden = !signingUp;
+  terms.required = signingUp && !loggedIn;
+  terms.disabled = !signingUp || loggedIn;
   authPassword.autocomplete = signingUp ? 'new-password' : 'current-password';
-  document.querySelector('#checkout-auth-title').textContent = signingUp
-    ? 'Criar sua conta'
-    : 'Entre na sua conta';
+  document.querySelector('#checkout-password-label').textContent = signingUp
+    ? 'Crie uma senha'
+    : 'Senha';
+  document.querySelector('#checkout-password-note').hidden = !signingUp;
   authDescription.textContent = signingUp
-    ? 'Confirme seu e-mail e depois entre para continuar a compra.'
+    ? 'Crie sua conta para continuar.'
     : 'Use a conta do FaderDeck para criar o checkout e vincular sua licença.';
-  authSubmit.textContent = signingUp ? 'Criar conta' : 'Entrar';
-  authModeToggle.textContent = signingUp ? 'Já tenho uma conta' : 'Criar uma conta';
+  authSubmit.textContent = requestedPlan
+    ? 'Continuar para pagamento'
+    : signingUp
+      ? 'Criar conta'
+      : 'Entrar';
+  authModeToggle.hidden = loggedIn;
+  authModeToggle.textContent = signingUp
+    ? 'Já comprou ou já tem conta? Acesse sua conta'
+    : 'Ainda não tem conta? Crie sua conta';
   setAuthMessage('');
+  renderLicenseChoice();
 }
 
 function openAuthModal(planType = null) {
   requestedPlan = planType;
+  activePlan = null;
+  licenseCheckReady = !currentUser;
+  for (const input of planInputs) input.checked = input.value === (planType || 'solo');
+  setAuthMode(planType ? 'signup' : 'login');
   authModal.hidden = false;
   document.body.classList.add('auth-modal-open');
-  window.requestAnimationFrame(() => authEmail.focus());
+  window.requestAnimationFrame(() => (currentUser ? authSubmit : authEmail).focus());
+  if (currentUser) refreshModalLicense();
 }
 
 function closeAuthModal() {
   authModal.hidden = true;
   document.body.classList.remove('auth-modal-open');
   authForm.reset();
+  modalLookupGeneration += 1;
   setAuthMessage('');
   setAuthMode('login');
 }
@@ -152,11 +187,65 @@ function authErrorMessage(error) {
   if (/email not confirmed/.test(message)) {
     return 'Confirme seu e-mail antes de entrar. Verifique também a pasta de spam.';
   }
-  if (/already registered|user already exists/.test(message))
-    return 'Este e-mail já tem conta. Entre com sua senha.';
+  if (
+    error?.code === 'user_already_exists' ||
+    /already registered|user already exists/.test(message)
+  )
+    return 'Este e-mail já possui uma conta cadastrada. Faça login para continuar ou fazer upgrade.';
   if (/password should be|weak password/.test(message))
     return 'A senha não atende aos requisitos de segurança da conta.';
   return error?.message || 'Não foi possível autenticar. Tente novamente.';
+}
+
+function renderLicenseChoice() {
+  const planType = planInputs.find((input) => input.checked)?.value;
+  upgradeBadge.hidden = activePlan !== 'solo';
+  const blocked = activePlan === 'multi' || (activePlan === 'solo' && planType === 'solo');
+  if (blocked) {
+    setAuthMessage(
+      `Esta conta já possui a licença ${activePlan === 'solo' ? 'Solo' : 'Multi'} ativa.`,
+    );
+  } else if (authMessage.textContent.startsWith('Esta conta já possui a licença')) {
+    setAuthMessage('');
+  }
+  authSubmit.disabled = blocked || !licenseCheckReady;
+}
+
+async function getActivePlan() {
+  const { data, error } = await supabase
+    .from('licenses')
+    .select('plan_code, valid_from, valid_until, customers!inner(auth_user_id)')
+    .eq('status', 'active')
+    .eq('customers.auth_user_id', currentUser.id);
+  if (error) throw error;
+  const now = Date.now();
+  const active = (data || []).filter(
+    (license) =>
+      Date.parse(license.valid_from) <= now &&
+      (license.valid_until === null || Date.parse(license.valid_until) > now),
+  );
+  if (active.some((license) => license.plan_code === 'multi_50')) return 'multi';
+  if (active.some((license) => license.plan_code === 'solo_30')) return 'solo';
+  return null;
+}
+
+async function refreshModalLicense() {
+  const generation = ++modalLookupGeneration;
+  const userId = currentUser?.id;
+  licenseCheckReady = false;
+  authSubmit.disabled = true;
+  try {
+    const plan = await getActivePlan();
+    if (generation !== modalLookupGeneration || currentUser?.id !== userId || authModal.hidden)
+      return;
+    activePlan = plan;
+    licenseCheckReady = true;
+    renderLicenseChoice();
+  } catch {
+    if (generation !== modalLookupGeneration || authModal.hidden) return;
+    setAuthMessage('Não foi possível verificar sua licença. Feche e abra novamente para tentar.');
+    authSubmit.disabled = true;
+  }
 }
 
 async function getSession() {
@@ -277,10 +366,17 @@ async function startCheckout(planType, popup) {
   if (!currentUser.email_confirmed_at) {
     popup?.close();
     offerConfirmation(currentUser.email);
+    setAuthMessage('Confirme seu e-mail antes de continuar para o pagamento.');
     renderStatus();
     return;
   }
   if (!['solo', 'multi'].includes(planType)) throw new Error('Plano inválido.');
+  const ownedPlan = await getActivePlan();
+  if (ownedPlan === 'multi' || (ownedPlan === 'solo' && planType === 'solo')) {
+    throw new Error(
+      `Esta conta já possui a licença ${ownedPlan === 'solo' ? 'Solo' : 'Multi'} ativa.`,
+    );
+  }
   if (!popup || popup.closed) {
     throw new Error('Não foi possível abrir o checkout. Permita pop-ups e tente novamente.');
   }
@@ -314,23 +410,8 @@ async function startCheckout(planType, popup) {
 }
 
 async function handlePlan(planType) {
-  if (!currentUser) {
-    openAuthModal(planType);
-    return;
-  }
   clearError();
-  const popup = openCheckoutWindow();
-  busy = true;
-  renderStatus();
-  try {
-    await startCheckout(planType, popup);
-  } catch (error) {
-    popup?.close();
-    showError(error, () => handlePlan(planType));
-  } finally {
-    busy = false;
-    renderStatus();
-  }
+  openAuthModal(planType);
 }
 
 async function readPaymentStatus() {
@@ -367,8 +448,9 @@ async function readPaymentStatus() {
 
   const { data: licenses, error: licenseError } = await supabase
     .from('licenses')
-    .select('plan_code, max_devices, status, valid_until')
+    .select('plan_code, max_devices, status, valid_until, customers!inner(auth_user_id)')
     .eq('status', 'active')
+    .eq('customers.auth_user_id', currentUser.id)
     .order('created_at', { ascending: false })
     .limit(1);
   if (licenseError) throw licenseError;
@@ -503,6 +585,28 @@ signOutButton.addEventListener('click', async () => {
   }
 });
 document.querySelector('#checkout-auth-close').addEventListener('click', closeAuthModal);
+for (const input of planInputs) {
+  input.addEventListener('change', () => {
+    if (requestedPlan) requestedPlan = input.value;
+    renderLicenseChoice();
+  });
+}
+switchAccount.addEventListener('click', async () => {
+  switchAccount.disabled = true;
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    currentUser = null;
+    activePlan = null;
+    licenseCheckReady = true;
+    setAuthMode('login');
+    authEmail.focus();
+  } catch (error) {
+    setAuthMessage(authErrorMessage(error));
+  } finally {
+    switchAccount.disabled = false;
+  }
+});
 authModeToggle.addEventListener('click', () =>
   setAuthMode(authMode === 'login' ? 'signup' : 'login'),
 );
@@ -517,24 +621,28 @@ authForm.addEventListener('submit', async (event) => {
   }
   const email = authEmail.value.trim();
   const password = authPassword.value;
-  if (authMode === 'signup' && password !== authConfirm.value) {
-    setAuthMessage('As senhas não coincidem.');
+  if (!currentUser && authMode === 'signup' && !authName.value.trim()) {
+    setAuthMessage('Informe seu nome completo.');
     return;
   }
-
   const planType = requestedPlan;
   const popup = planType ? openCheckoutWindow() : null;
   authSubmit.disabled = true;
   authSubmit.textContent = authMode === 'signup' ? 'Criando conta…' : 'Entrando…';
   setAuthMessage('');
   try {
-    if (authMode === 'signup') {
+    if (!currentUser && authMode === 'signup') {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: `${siteOrigin}/` },
+        options: { emailRedirectTo: `${siteOrigin}/`, data: { full_name: authName.value.trim() } },
       });
       if (error) throw error;
+      if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+        const duplicate = new Error('User already exists');
+        duplicate.code = 'user_already_exists';
+        throw duplicate;
+      }
       if (!data.session) {
         popup?.close();
         offerConfirmation(email);
@@ -544,29 +652,45 @@ authForm.addEventListener('submit', async (event) => {
         );
         return;
       }
-    } else {
+    } else if (!currentUser) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
     }
 
     const session = await getSession();
     currentUser = session?.user || null;
-    closeAuthModal();
     renderStatus();
     if (planType) {
       clearError();
       await startCheckout(planType, popup);
+      if (pendingOrder) closeAuthModal();
     } else await loadPendingOrder();
+    if (!planType) closeAuthModal();
   } catch (error) {
     popup?.close();
     const message = authErrorMessage(error);
+    if (
+      error?.code === 'user_already_exists' ||
+      /already registered|user already exists/i.test(error?.message || '')
+    ) {
+      setAuthMode('login');
+    }
     if (/email not confirmed/i.test(String(error?.message || ''))) offerConfirmation(email);
     if (authModal.hidden) {
       showError(new Error(message), planType ? () => handlePlan(planType) : refreshPendingOrder);
-    } else setAuthMessage(message);
+    } else {
+      setAuthMessage(message);
+      if (currentUser && !message.startsWith('Esta conta já possui a licença')) {
+        showError(new Error(message), planType ? () => handlePlan(planType) : refreshPendingOrder);
+      }
+    }
   } finally {
-    authSubmit.disabled = false;
-    authSubmit.textContent = authMode === 'signup' ? 'Criar conta' : 'Entrar';
+    authSubmit.textContent = requestedPlan
+      ? 'Continuar para pagamento'
+      : authMode === 'signup'
+        ? 'Criar conta'
+        : 'Entrar';
+    renderLicenseChoice();
     renderStatus();
   }
 });
@@ -592,6 +716,13 @@ if (!supabase) {
     if (previousUserId !== currentUser?.id) {
       lookupGeneration += 1;
       setPendingOrder(null);
+      modalLookupGeneration += 1;
+      activePlan = null;
+      licenseCheckReady = !currentUser;
+      if (!authModal.hidden) {
+        setAuthMode(authMode);
+        if (currentUser) window.setTimeout(refreshModalLicense, 0);
+      }
     }
     offerConfirmation(currentUser && !currentUser.email_confirmed_at ? currentUser.email : null);
     renderStatus();

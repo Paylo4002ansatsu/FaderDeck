@@ -1,5 +1,5 @@
 BEGIN;
-SELECT extensions.plan(26);
+SELECT extensions.plan(31);
 
 INSERT INTO auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at
@@ -16,6 +16,7 @@ INSERT INTO public.customers (id, auth_user_id, email) VALUES
 INSERT INTO public.payment_orders (order_nsu, user_id, plan_type, amount_cents, status, slug) VALUES
   ('FD-pgtap-solo', '00000000-0000-4000-8000-000000000301', 'solo', 3000, 'pending', 'slug-solo'),
   ('FD-pgtap-multi', '00000000-0000-4000-8000-000000000301', 'multi', 5000, 'pending', 'slug-multi'),
+  ('FD-pgtap-late-solo', '00000000-0000-4000-8000-000000000301', 'solo', 3000, 'pending', 'slug-late'),
   ('FD-pgtap-other', '00000000-0000-4000-8000-000000000302', 'solo', 3000, 'pending', 'slug-other'),
   ('FD-pgtap-expired', '00000000-0000-4000-8000-000000000303', 'solo', 3000, 'pending', 'slug-expired');
 
@@ -89,7 +90,7 @@ SELECT extensions.ok(
 SET LOCAL ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000301', true);
 SELECT pg_catalog.set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000000301","role":"authenticated"}', true);
-SELECT extensions.is((SELECT count(*) FROM public.payment_orders), 2::bigint, 'customer reads only their own two payment orders');
+SELECT extensions.is((SELECT count(*) FROM public.payment_orders), 3::bigint, 'customer reads only their own payment orders');
 SELECT extensions.is((SELECT count(*) FROM public.payment_orders WHERE order_nsu = 'FD-pgtap-other'), 0::bigint, 'customer cannot read another user payment order');
 RESET ROLE;
 
@@ -126,11 +127,19 @@ SELECT extensions.throws_ok(
   '22023', 'Payment amount does not match the order', 'mismatched amount cannot fulfill an order'
 );
 SELECT extensions.is((SELECT status FROM public.payment_orders WHERE order_nsu = 'FD-pgtap-multi'), 'pending', 'amount mismatch leaves payment order pending');
+INSERT INTO public.devices (license_id, device_hash)
+SELECT id, pg_catalog.repeat('c', 64) FROM public.licenses
+WHERE order_id = (SELECT id FROM public.orders WHERE provider_order_id = 'FD-pgtap-solo');
 SELECT extensions.is(
   public.fulfill_infinitepay_payment('FD-pgtap-multi', 'txn-multi', 'slug-multi', 'pix', NULL, 5000)->>'plan_code',
   'multi_50', 'confirmed Multi order maps to multi_50'
 );
 SELECT extensions.is((SELECT max_devices FROM public.licenses WHERE order_id = (SELECT id FROM public.orders WHERE provider_order_id = 'FD-pgtap-multi')), 2, 'Multi license allows two devices');
+SELECT extensions.is((SELECT count(*) FROM public.licenses WHERE customer_id = '10000000-0000-4000-8000-000000000301' AND status = 'active'), 1::bigint, 'upgrade keeps one active license');
+SELECT extensions.is((SELECT count(*) FROM public.devices d JOIN public.licenses l ON l.id = d.license_id WHERE l.order_id = (SELECT id FROM public.orders WHERE provider_order_id = 'FD-pgtap-multi') AND d.device_hash = repeat('c', 64)), 1::bigint, 'upgrade preserves devices on the existing license');
+SELECT extensions.is(public.fulfill_infinitepay_payment('FD-pgtap-late-solo', 'txn-late', 'slug-late', 'pix', NULL, 3000)->>'plan_code', 'multi_50', 'late Solo payment cannot downgrade Multi');
+SELECT extensions.is((SELECT count(*) FROM public.licenses WHERE customer_id = '10000000-0000-4000-8000-000000000301' AND status = 'active'), 1::bigint, 'late payment creates no duplicate active license');
+SELECT extensions.is((SELECT status FROM public.payment_orders WHERE order_nsu = 'FD-pgtap-late-solo'), 'paid', 'late paid order is still recorded');
 RESET ROLE;
 
 SELECT * FROM extensions.finish();

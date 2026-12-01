@@ -63,6 +63,7 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
       this.disabled = false;
       this.dataset = {};
       this.value = '';
+      this.textContent = '';
       this.listeners = {};
     }
     addEventListener(name, callback) {
@@ -84,8 +85,17 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     'checkout-auth-form',
     'checkout-auth-email',
     'checkout-auth-password',
-    'checkout-auth-confirm',
-    'checkout-auth-confirm-wrap',
+    'checkout-auth-name',
+    'checkout-name-wrap',
+    'checkout-auth-fields',
+    'checkout-terms',
+    'checkout-terms-wrap',
+    'checkout-signed-in',
+    'checkout-signed-in-email',
+    'checkout-switch-account',
+    'checkout-upgrade',
+    'checkout-password-label',
+    'checkout-password-note',
     'checkout-auth-message',
     'checkout-auth-submit',
     'checkout-auth-mode',
@@ -110,6 +120,11 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     plan.dataset.checkoutPlan = name;
     return plan;
   });
+  const planInputs = ['solo', 'multi'].map((name) => {
+    const input = new Element();
+    input.value = name;
+    return input;
+  });
   elements.get('#checkout-auth-modal').hidden = true;
   let currentSession = session;
   let currentUser = session?.user || null;
@@ -132,7 +147,11 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
       order: () => builder,
       limit: () => builder,
       eq: (field, value) => {
-        rows = rows.filter((row) => row[field] === value);
+        rows = rows.filter((row) =>
+          field === 'customers.auth_user_id'
+            ? row.customers?.auth_user_id === value
+            : row[field] === value,
+        );
         return builder;
       },
       gte: (field, value) => {
@@ -184,7 +203,7 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
   };
   const document = {
     querySelector: (selector) => elements.get(selector),
-    querySelectorAll: () => plans,
+    querySelectorAll: (selector) => (selector === '[data-checkout-plan]' ? plans : planInputs),
     body: { classList: { add() {}, remove() {} } },
   };
   const window = {
@@ -291,6 +310,7 @@ test('a checkout opens a separate tab and a recent pending order survives reload
   const fixture = createCheckoutFixture();
   await fixture.auth(confirmedUser);
   await fixture.plans[0].fire('click');
+  await fixture.elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
   assert.equal(fixture.state.popups[0].url, 'https://checkout.infinitepay.io/test/link');
   assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'pending_payment');
   assert.deepEqual(visibleActions(fixture.elements), ['checkout-refresh-status']);
@@ -319,10 +339,11 @@ test('checkout errors after login remain visible with a retry action', async () 
     context: new Response(JSON.stringify({ message: 'Falha ao criar checkout.' }), { status: 503 }),
   };
   await plans[0].fire('click');
+  await elements.get('#checkout-auth-mode').fire('click');
   elements.get('#checkout-auth-email').value = 'buyer@example.com';
   elements.get('#checkout-auth-password').value = 'password';
   await elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
-  assert.equal(elements.get('#checkout-auth-modal').hidden, true);
+  assert.equal(elements.get('#checkout-auth-modal').hidden, false);
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'error');
   assert.equal(elements.get('#checkout-account-status').textContent, 'Falha ao criar checkout.');
   assert.deepEqual(visibleActions(elements), ['checkout-retry']);
@@ -331,6 +352,7 @@ test('checkout errors after login remain visible with a retry action', async () 
   assert.deepEqual(visibleActions(elements), ['checkout-retry']);
   state.checkoutError = null;
   await elements.get('#checkout-retry').fire('click');
+  await elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'pending_payment');
 });
 
@@ -339,11 +361,13 @@ test('checkout refuses blocked popups and untrusted provider URLs', async () => 
   await fixture.auth(confirmedUser);
   fixture.state.popupBlocked = true;
   await fixture.plans[0].fire('click');
+  await fixture.elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
   assert.match(fixture.elements.get('#checkout-account-status').textContent, /Permita pop-ups/);
   assert.equal(fixture.state.calls.length, 0);
   fixture.state.popupBlocked = false;
   fixture.state.checkoutUrl = 'https://infinitepay.io.evil.example/link';
   await fixture.elements.get('#checkout-retry').fire('click');
+  await fixture.elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
   assert.match(
     fixture.elements.get('#checkout-account-status').textContent,
     /link de pagamento válido/,
@@ -367,7 +391,9 @@ test('payment verification retries the reconciliation with return identifiers', 
   assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'error');
   assert.deepEqual(visibleActions(fixture.elements), ['checkout-retry']);
   fixture.state.reconcileError = null;
-  fixture.state.licenses = [{ status: 'active', plan_code: 'solo_30', max_devices: 1 }];
+  fixture.state.licenses = [
+    { status: 'active', plan_code: 'solo_30', max_devices: 1, customers: { auth_user_id: 'user' } },
+  ];
   await fixture.elements.get('#checkout-retry').fire('click');
   assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'ready');
   assert.deepEqual(
