@@ -1,6 +1,8 @@
 import { supabase } from './auth-callback.js';
 
+const statusBar = document.querySelector('.checkout-portal-status');
 const statusElement = document.querySelector('#checkout-account-status');
+const statusFeedback = document.querySelector('#checkout-status-feedback');
 const authModal = document.querySelector('#checkout-auth-modal');
 const authForm = document.querySelector('#checkout-auth-form');
 const authEmail = document.querySelector('#checkout-auth-email');
@@ -13,28 +15,95 @@ const authModeToggle = document.querySelector('#checkout-auth-mode');
 const authDescription = document.querySelector('#checkout-auth-description');
 const retryButton = document.querySelector('#checkout-retry');
 const resendButton = document.querySelector('#checkout-resend-confirmation');
+const confirmedButton = document.querySelector('#checkout-confirmed');
+const refreshButton = document.querySelector('#checkout-refresh-status');
+const accountButton = document.querySelector('#checkout-account-open');
+const signOutButton = document.querySelector('#checkout-account-signout');
 const authResendButton = document.querySelector('#checkout-auth-resend');
+const planButtons = [...document.querySelectorAll('[data-checkout-plan]')];
 const returnParams = new URLSearchParams(window.location.search);
-const returnedOrderNsu = returnParams.get('order_nsu');
-const returnedTransactionNsu = returnParams.get('transaction_nsu');
-const returnedSlug = returnParams.get('slug');
+let returnedOrderNsu = returnParams.get('order_nsu');
+let returnedTransactionNsu = returnParams.get('transaction_nsu');
+let returnedSlug = returnParams.get('slug');
+let returnPending = returnParams.get('payment') === 'complete';
 const siteOrigin = 'https://faderdeck.com.br';
+const linkLifetimeMs = 60 * 60 * 1000;
+const resendCooldownMs = 60 * 1000;
 let authMode = 'login';
 let requestedPlan = null;
-let retryPlan = null;
 let confirmationEmail = null;
-let emailConfirmed = true;
+let currentUser = null;
+let pendingOrder = null;
+let statusError = null;
+let retryAction = null;
+let busy = false;
+let resendUntil = 0;
+let resendTimer = null;
+let pendingTimer = null;
+let lookupGeneration = 0;
+
+function setFeedback(message = '', state = 'info') {
+  statusFeedback.textContent = message;
+  statusFeedback.dataset.state = state;
+  statusFeedback.hidden = !message;
+}
+
+function renderStatus() {
+  const state = statusError
+    ? 'error'
+    : !currentUser
+      ? 'logged_out'
+      : !currentUser.email_confirmed_at
+        ? 'unconfirmed_email'
+        : pendingOrder
+          ? 'pending_payment'
+          : 'ready';
+  statusBar.dataset.state = state;
+  const messages = {
+    logged_out: 'Crie uma conta gratuita ou entre para vincular sua licença ao seu perfil.',
+    unconfirmed_email: `Confirme o link enviado para ${currentUser?.email || 'seu e-mail'} para habilitar a compra.`,
+    ready: `Conectado como ${currentUser?.email || 'sua conta'}`,
+    pending_payment:
+      'Checkout aberto em outra aba. Assim que concluir o pagamento, sua licença será ativada automaticamente.',
+    error: statusError,
+  };
+  statusElement.textContent = messages[state];
+  accountButton.hidden = state !== 'logged_out';
+  signOutButton.hidden = state !== 'ready';
+  resendButton.hidden = state !== 'unconfirmed_email';
+  confirmedButton.hidden = state !== 'unconfirmed_email';
+  refreshButton.hidden = state !== 'pending_payment';
+  retryButton.hidden = state !== 'error';
+  const seconds = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+  resendButton.textContent = seconds ? `Reenviar em ${seconds}s` : 'Reenviar e-mail';
+  resendButton.disabled = busy || seconds > 0;
+  authResendButton.disabled = busy || seconds > 0;
+  confirmedButton.disabled = busy;
+  refreshButton.disabled = busy;
+  retryButton.disabled = busy || !retryAction;
+  signOutButton.disabled = busy;
+  for (const button of planButtons) {
+    button.disabled = !supabase || busy || Boolean(currentUser && !currentUser.email_confirmed_at);
+  }
+}
+
+function showError(error, retry) {
+  statusError = error?.message || 'Não foi possível concluir a operação. Tente novamente.';
+  retryAction = retry;
+  setFeedback();
+  renderStatus();
+}
+
+function clearError() {
+  statusError = null;
+  retryAction = null;
+  setFeedback();
+  renderStatus();
+}
 
 function offerConfirmation(email) {
   confirmationEmail = email || null;
-  resendButton.hidden = !confirmationEmail;
   authResendButton.hidden = !confirmationEmail;
-}
-
-function showStatus(message, state = 'info') {
-  statusElement.textContent = message;
-  statusElement.dataset.state = state;
-  retryButton.hidden = state !== 'error' || !retryPlan;
 }
 
 function setAuthMessage(message, state = 'error') {
@@ -78,18 +147,15 @@ function closeAuthModal() {
 
 function authErrorMessage(error) {
   const message = String(error?.message || '').toLowerCase();
-  if (/invalid login credentials|invalid credentials/.test(message)) {
+  if (/invalid login credentials|invalid credentials/.test(message))
     return 'E-mail ou senha incorretos.';
-  }
   if (/email not confirmed/.test(message)) {
     return 'Confirme seu e-mail antes de entrar. Verifique também a pasta de spam.';
   }
-  if (/already registered|user already exists/.test(message)) {
+  if (/already registered|user already exists/.test(message))
     return 'Este e-mail já tem conta. Entre com sua senha.';
-  }
-  if (/password should be|weak password/.test(message)) {
+  if (/password should be|weak password/.test(message))
     return 'A senha não atende aos requisitos de segurança da conta.';
-  }
   return error?.message || 'Não foi possível autenticar. Tente novamente.';
 }
 
@@ -105,7 +171,9 @@ async function errorFromFunctionInvoke(error) {
   const response = error?.context;
   try {
     if (response && typeof response.clone === 'function') payload = await response.clone().json();
-  } catch {}
+  } catch {
+    console.warn('Não foi possível ler os detalhes do erro do checkout.');
+  }
   if (response?.status === 426 || payload?.error === 'APP_OUTDATED') {
     return new Error(
       payload?.message ||
@@ -131,19 +199,92 @@ function isInfinitePayCheckoutUrl(value) {
   }
 }
 
-async function startCheckout(planType) {
+function openCheckoutWindow() {
+  const popup = window.open('about:blank', '_blank');
+  if (popup) popup.opener = null;
+  return popup;
+}
+
+function clearPaymentReturn() {
+  const url = new URL(window.location.href);
+  for (const key of ['payment', 'order_nsu', 'transaction_nsu', 'slug']) {
+    url.searchParams.delete(key);
+  }
+  window.history.replaceState(window.history.state, document.title, url.toString());
+  returnPending = false;
+  returnedOrderNsu = null;
+  returnedTransactionNsu = null;
+  returnedSlug = null;
+}
+
+function setPendingOrder(order) {
+  if (pendingTimer) window.clearTimeout(pendingTimer);
+  pendingTimer = null;
+  pendingOrder = order;
+  if (order?.created_at) {
+    const remaining = Date.parse(order.created_at) + linkLifetimeMs - Date.now();
+    if (Number.isFinite(remaining) && remaining > 0) {
+      pendingTimer = window.setTimeout(() => {
+        pendingOrder = null;
+        pendingTimer = null;
+        renderStatus();
+      }, remaining);
+    } else {
+      pendingOrder = null;
+    }
+  }
+  renderStatus();
+}
+
+async function loadPendingOrder() {
+  const generation = ++lookupGeneration;
+  const userId = currentUser?.id;
+  if (!userId || !currentUser.email_confirmed_at) return;
+  const cutoff = new Date(Date.now() - linkLifetimeMs).toISOString();
+  const { data, error } = await supabase
+    .from('payment_orders')
+    .select('order_nsu, status, created_at')
+    .eq('status', 'pending')
+    .gte('created_at', cutoff)
+    .not('checkout_url', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (generation !== lookupGeneration || currentUser?.id !== userId) return;
+  if (error) throw error;
+  setPendingOrder(data?.[0] || null);
+}
+
+async function refreshPendingOrder() {
+  clearError();
+  try {
+    await loadPendingOrder();
+  } catch (error) {
+    showError(error, refreshPendingOrder);
+  }
+}
+
+async function startCheckout(planType, popup) {
   const session = await getSession();
   if (!session?.access_token) {
+    popup?.close();
     openAuthModal(planType);
     return;
   }
-  if (!session.user?.email_confirmed_at) {
-    offerConfirmation(session.user?.email);
-    throw new Error('Confirme seu e-mail antes de realizar uma compra.');
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData?.user) throw new Error('Não foi possível verificar sua conta.');
+  currentUser = userData.user;
+  if (!currentUser.email_confirmed_at) {
+    popup?.close();
+    offerConfirmation(currentUser.email);
+    renderStatus();
+    return;
   }
   if (!['solo', 'multi'].includes(planType)) throw new Error('Plano inválido.');
+  if (!popup || popup.closed) {
+    throw new Error('Não foi possível abrir o checkout. Permita pop-ups e tente novamente.');
+  }
 
-  showStatus('Criando um link seguro de pagamento…');
   const appVersion = __FADERDECK_VERSION__;
   const redirectUrl = new URL('/', siteOrigin);
   redirectUrl.searchParams.set('payment', 'complete');
@@ -158,34 +299,61 @@ async function startCheckout(planType) {
   if (!data?.checkout_url || !isInfinitePayCheckoutUrl(data.checkout_url)) {
     throw new Error('O provedor não retornou um link de pagamento válido.');
   }
-  showStatus('Abrindo o checkout da InfinitePay…');
-  window.location.assign(data.checkout_url);
+  if (typeof data.order_nsu !== 'string' || !data.order_nsu.trim()) {
+    throw new Error('O provedor não retornou um identificador de pedido válido.');
+  }
+  if (popup.closed) throw new Error('A aba do checkout foi fechada. Tente novamente.');
+  popup.location.replace(data.checkout_url);
+  lookupGeneration += 1;
+  if (returnPending) clearPaymentReturn();
+  setPendingOrder({
+    order_nsu: data.order_nsu,
+    status: 'pending',
+    created_at: new Date().toISOString(),
+  });
+}
+
+async function handlePlan(planType) {
+  if (!currentUser) {
+    openAuthModal(planType);
+    return;
+  }
+  clearError();
+  const popup = openCheckoutWindow();
+  busy = true;
+  renderStatus();
+  try {
+    await startCheckout(planType, popup);
+  } catch (error) {
+    popup?.close();
+    showError(error, () => handlePlan(planType));
+  } finally {
+    busy = false;
+    renderStatus();
+  }
 }
 
 async function readPaymentStatus() {
   const session = await getSession();
   if (!session?.access_token) {
-    showStatus('Entre na sua conta para consultar seus pedidos e licenças.');
     openAuthModal();
     return;
   }
-
-  showStatus('Consultando o status mais recente no Supabase…');
   let ordersQuery = supabase
     .from('payment_orders')
     .select('order_nsu, plan_type, status, created_at, paid_at')
     .order('created_at', { ascending: false })
-    .limit(5);
-  if (returnedOrderNsu) ordersQuery = ordersQuery.eq('order_nsu', returnedOrderNsu);
+    .limit(1);
+  const orderNsu = returnPending ? returnedOrderNsu : pendingOrder?.order_nsu;
+  if (orderNsu) ordersQuery = ordersQuery.eq('order_nsu', orderNsu);
   const { data: orders, error: orderError } = await ordersQuery;
   if (orderError) throw orderError;
-
   const order = orders?.[0];
   if (order?.status === 'pending') {
     const body = { action: 'reconcile', order_nsu: order.order_nsu };
-    if (returnedTransactionNsu) body.transaction_nsu = returnedTransactionNsu;
-    if (returnedSlug) body.slug = returnedSlug;
-    const { error } = await supabase.functions.invoke('create-checkout', {
+    if (returnPending && returnedTransactionNsu) body.transaction_nsu = returnedTransactionNsu;
+    if (returnPending && returnedSlug) body.slug = returnedSlug;
+    const { data, error } = await supabase.functions.invoke('create-checkout', {
       body,
       headers: {
         Authorization: `Bearer ${session.access_token}`,
@@ -193,6 +361,7 @@ async function readPaymentStatus() {
       },
     });
     if (error) throw await errorFromFunctionInvoke(error);
+    if (data?.paid !== true) throw new Error('Pagamento ainda não confirmado. Tente novamente.');
     order.status = 'paid';
   }
 
@@ -203,72 +372,73 @@ async function readPaymentStatus() {
     .order('created_at', { ascending: false })
     .limit(1);
   if (licenseError) throw licenseError;
-
   const license = licenses?.[0];
-  if (order?.status === 'paid' && license) {
-    const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
-    showStatus(
-      `Pagamento confirmado e licença ${label} ativa para ${license.max_devices} dispositivo(s).`,
-      'success',
+  if (order?.status === 'paid' && !license) {
+    throw new Error(
+      'Pagamento confirmado, mas a licença ainda não está disponível. Tente novamente.',
     );
-  } else if (order?.status === 'pending') {
-    showStatus(
-      'Pagamento ainda pendente de confirmação segura. Aguarde alguns segundos e atualize novamente.',
-    );
-  } else if (license) {
-    const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
-    showStatus(`Sua licença ${label} está ativa.`, 'success');
-  } else if (order?.status === 'canceled') {
-    showStatus('Este checkout foi cancelado. Escolha um plano para criar um novo link.', 'error');
-  } else {
-    showStatus('Nenhum pedido de pagamento foi encontrado nesta conta.');
   }
+  if (order?.status === 'canceled') {
+    throw new Error('Este checkout foi cancelado. Escolha um plano para criar um novo link.');
+  }
+  if (order?.status === 'refunded') {
+    throw new Error(
+      'Este pagamento foi reembolsado. Escolha um plano para iniciar uma nova compra.',
+    );
+  }
+  if (!order && !license) throw new Error('Nenhum pedido de pagamento foi encontrado nesta conta.');
+  lookupGeneration += 1;
+  setPendingOrder(null);
+  if (returnPending) clearPaymentReturn();
+  if (license) {
+    const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
+    const feedback = document.querySelector('#auth-feedback');
+    document.querySelector('#auth-feedback-message').textContent =
+      order?.status === 'paid'
+        ? `Pagamento confirmado. Sua licença ${label} está ativa.`
+        : `Sua licença ${label} está ativa.`;
+    feedback.dataset.state = 'success';
+    feedback.hidden = false;
+  }
+  renderStatus();
 }
 
-for (const button of document.querySelectorAll('[data-checkout-plan]')) {
-  button.addEventListener('click', async () => {
-    const planType = button.dataset.checkoutPlan;
-    retryPlan = planType;
-    const buttons = [...document.querySelectorAll('[data-checkout-plan]')];
-    buttons.forEach((item) => (item.disabled = true));
-    try {
-      await startCheckout(planType);
-    } catch (error) {
-      showStatus(error.message, 'error');
-    } finally {
-      buttons.forEach((item) => (item.disabled = !emailConfirmed));
-    }
-  });
-}
-
-document.querySelector('#checkout-refresh-status').addEventListener('click', async () => {
-  const button = document.querySelector('#checkout-refresh-status');
-  button.disabled = true;
+async function verifyPayment() {
+  clearError();
+  busy = true;
+  renderStatus();
   try {
     await readPaymentStatus();
   } catch (error) {
-    showStatus(error.message, 'error');
+    showError(error, verifyPayment);
   } finally {
-    button.disabled = false;
+    busy = false;
+    renderStatus();
   }
-});
+}
 
-retryButton.addEventListener('click', () => {
-  const button = [...document.querySelectorAll('[data-checkout-plan]')].find(
-    (item) => item.dataset.checkoutPlan === retryPlan,
-  );
-  if (button && !button.disabled) button.click();
-});
+for (const button of planButtons) {
+  button.addEventListener('click', () => handlePlan(button.dataset.checkoutPlan));
+}
+refreshButton.addEventListener('click', verifyPayment);
+retryButton.addEventListener('click', () => retryAction?.());
+
+function updateResendCooldown() {
+  renderStatus();
+  if (Date.now() < resendUntil) {
+    resendTimer = window.setTimeout(updateResendCooldown, 1000);
+  } else {
+    resendTimer = null;
+  }
+}
 
 async function resendConfirmation() {
   if (!supabase || !confirmationEmail) {
-    const message = 'Informe seu e-mail no formulário de acesso para reenviar a confirmação.';
-    if (authModal.hidden) showStatus(message, 'error');
-    else setAuthMessage(message);
+    setAuthMessage('Informe seu e-mail no formulário de acesso para reenviar a confirmação.');
     return;
   }
-  resendButton.disabled = true;
-  authResendButton.disabled = true;
+  busy = true;
+  renderStatus();
   try {
     const { error } = await supabase.auth.resend({
       type: 'signup',
@@ -276,25 +446,66 @@ async function resendConfirmation() {
       options: { emailRedirectTo: `${siteOrigin}/` },
     });
     if (error) throw error;
-    const message = 'Enviamos um novo link de confirmação. Verifique sua caixa de entrada e spam.';
-    if (authModal.hidden) showStatus(message);
+    const message = 'Enviamos um novo link. Verifique sua caixa de entrada e spam.';
+    if (authModal.hidden) setFeedback(message);
     else setAuthMessage(message, 'success');
+    resendUntil = Date.now() + resendCooldownMs;
+    if (resendTimer) window.clearTimeout(resendTimer);
+    updateResendCooldown();
   } catch (error) {
-    if (authModal.hidden) showStatus(authErrorMessage(error), 'error');
+    if (authModal.hidden) setFeedback(authErrorMessage(error), 'error');
     else setAuthMessage(authErrorMessage(error));
   } finally {
-    resendButton.disabled = false;
-    authResendButton.disabled = false;
+    busy = false;
+    renderStatus();
   }
 }
 resendButton.addEventListener('click', resendConfirmation);
 authResendButton.addEventListener('click', resendConfirmation);
 
-document.querySelector('#checkout-account-open').addEventListener('click', () => openAuthModal());
-document.querySelector('#checkout-auth-close').addEventListener('click', closeAuthModal);
-document.querySelector('#checkout-auth-mode').addEventListener('click', () => {
-  setAuthMode(authMode === 'login' ? 'signup' : 'login');
+confirmedButton.addEventListener('click', async () => {
+  busy = true;
+  setFeedback();
+  renderStatus();
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    if (!data?.user) throw new Error('Não foi possível verificar sua conta.');
+    currentUser = data.user;
+    offerConfirmation(currentUser.email_confirmed_at ? null : currentUser.email);
+    if (currentUser.email_confirmed_at) await loadPendingOrder();
+    else setFeedback('O e-mail ainda não foi confirmado. Verifique o link recebido.');
+  } catch (error) {
+    setFeedback(authErrorMessage(error), 'error');
+  } finally {
+    busy = false;
+    renderStatus();
+  }
 });
+
+accountButton.addEventListener('click', () => openAuthModal());
+signOutButton.addEventListener('click', async () => {
+  busy = true;
+  renderStatus();
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    lookupGeneration += 1;
+    currentUser = null;
+    setPendingOrder(null);
+    offerConfirmation(null);
+    clearError();
+  } catch (error) {
+    showError(error, () => signOutButton.click());
+  } finally {
+    busy = false;
+    renderStatus();
+  }
+});
+document.querySelector('#checkout-auth-close').addEventListener('click', closeAuthModal);
+authModeToggle.addEventListener('click', () =>
+  setAuthMode(authMode === 'login' ? 'signup' : 'login'),
+);
 authModal.addEventListener('click', (event) => {
   if (event.target === authModal) closeAuthModal();
 });
@@ -311,6 +522,8 @@ authForm.addEventListener('submit', async (event) => {
     return;
   }
 
+  const planType = requestedPlan;
+  const popup = planType ? openCheckoutWindow() : null;
   authSubmit.disabled = true;
   authSubmit.textContent = authMode === 'signup' ? 'Criando conta…' : 'Entrando…';
   setAuthMessage('');
@@ -323,6 +536,7 @@ authForm.addEventListener('submit', async (event) => {
       });
       if (error) throw error;
       if (!data.session) {
+        popup?.close();
         offerConfirmation(email);
         setAuthMessage(
           'Conta criada. Confirme seu e-mail pelo link enviado e depois volte para entrar.',
@@ -335,48 +549,63 @@ authForm.addEventListener('submit', async (event) => {
       if (error) throw error;
     }
 
-    const planType = requestedPlan;
+    const session = await getSession();
+    currentUser = session?.user || null;
     closeAuthModal();
-    if (planType) await startCheckout(planType);
-    else await readPaymentStatus();
+    renderStatus();
+    if (planType) {
+      clearError();
+      await startCheckout(planType, popup);
+    } else await loadPendingOrder();
   } catch (error) {
+    popup?.close();
     const message = authErrorMessage(error);
-    if (/email not confirmed/i.test(String(error?.message || ''))) {
-      offerConfirmation(email);
-    }
-    if (authModal.hidden) showStatus(message, 'error');
-    else setAuthMessage(message);
+    if (/email not confirmed/i.test(String(error?.message || ''))) offerConfirmation(email);
+    if (authModal.hidden) {
+      showError(new Error(message), planType ? () => handlePlan(planType) : refreshPendingOrder);
+    } else setAuthMessage(message);
   } finally {
     authSubmit.disabled = false;
     authSubmit.textContent = authMode === 'signup' ? 'Criar conta' : 'Entrar';
+    renderStatus();
   }
 });
 
 if (!supabase) {
-  for (const button of document.querySelectorAll('[data-checkout-plan]')) button.disabled = true;
-  showStatus(
-    'Checkout web indisponível: configure as variáveis públicas do Supabase no build do site.',
-    'error',
+  showError(
+    new Error(
+      'Checkout web indisponível: configure as variáveis públicas do Supabase no build do site.',
+    ),
+    () => window.location.reload(),
   );
 } else {
   supabase.auth.onAuthStateChange((_event, session) => {
-    emailConfirmed = !session || Boolean(session.user?.email_confirmed_at);
-    for (const button of document.querySelectorAll('[data-checkout-plan]')) {
-      button.disabled = !emailConfirmed;
+    const previousUserId = currentUser?.id;
+    const previousConfirmation = currentUser?.email_confirmed_at;
+    currentUser = session?.user || null;
+    if (
+      previousUserId !== currentUser?.id ||
+      previousConfirmation !== currentUser?.email_confirmed_at
+    ) {
+      setFeedback();
     }
-    if (!emailConfirmed) {
-      offerConfirmation(session.user?.email);
-      showStatus('Confirme seu e-mail antes de realizar uma compra.', 'error');
-    } else if (session?.user?.email_confirmed_at) {
-      offerConfirmation(null);
+    if (previousUserId !== currentUser?.id) {
+      lookupGeneration += 1;
+      setPendingOrder(null);
     }
-    if (session?.user?.email) {
-      document.querySelector('#checkout-account-open').textContent = 'Conta conectada';
-    } else {
-      document.querySelector('#checkout-account-open').textContent = 'Entrar na minha conta';
+    offerConfirmation(currentUser && !currentUser.email_confirmed_at ? currentUser.email : null);
+    renderStatus();
+    if (currentUser?.email_confirmed_at) {
+      const userId = currentUser.id;
+      window.setTimeout(() => {
+        if (statusError || currentUser?.id !== userId) return;
+        const action = returnPending ? verifyPayment : refreshPendingOrder;
+        action();
+      }, 0);
     }
   });
-  if (new URLSearchParams(window.location.search).get('payment') === 'complete') {
-    readPaymentStatus().catch((error) => showStatus(error.message, 'error'));
-  }
+  window.addEventListener('focus', () => {
+    if (currentUser?.email_confirmed_at && !statusError && !busy) refreshPendingOrder();
+  });
+  renderStatus();
 }

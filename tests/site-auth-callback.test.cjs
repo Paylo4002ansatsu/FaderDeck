@@ -40,7 +40,7 @@ test('website auth callback supports confirmation, recovery, password update and
 test('website portal offers authenticated InfinitePay checkout and reads only the signed-in account status', () => {
   assert.match(html, /data-checkout-plan="solo"/);
   assert.match(html, /data-checkout-plan="multi"/);
-  assert.match(html, /Já paguei \/ Atualizar status/);
+  assert.match(html, /Já paguei \/ Verificar agora/);
   assert.match(html, /type="module" src="\/checkout\.js"/);
   assert.match(checkout, /functions\.invoke\('create-checkout'/);
   assert.match(checkout, /Authorization:\s*`Bearer \$\{session\.access_token\}`/);
@@ -56,7 +56,7 @@ test('website portal offers authenticated InfinitePay checkout and reads only th
   assert.doesNotMatch(checkout, /inchk_[A-Za-z0-9_-]{10,}/);
 });
 
-test('checkout errors after login remain visible with a retry action', async () => {
+function createCheckoutFixture({ session = null, orders = [], search = '' } = {}) {
   class Element {
     constructor() {
       this.hidden = false;
@@ -70,12 +70,16 @@ test('checkout errors after login remain visible with a retry action', async () 
     }
     focus() {}
     reset() {}
+    click() {
+      return this.fire('click');
+    }
     async fire(name, event = {}) {
       await this.listeners[name](event);
     }
   }
   const selectors = [
     'checkout-account-status',
+    'checkout-status-feedback',
     'checkout-auth-modal',
     'checkout-auth-form',
     'checkout-auth-email',
@@ -92,39 +96,126 @@ test('checkout errors after login remain visible with a retry action', async () 
     'checkout-auth-resend',
     'checkout-refresh-status',
     'checkout-account-open',
+    'checkout-account-signout',
+    'checkout-confirmed',
     'checkout-auth-close',
+    'auth-feedback',
+    'auth-feedback-message',
   ];
   const elements = new Map(selectors.map((name) => [`#${name}`, new Element()]));
-  const plan = new Element();
-  plan.dataset.checkoutPlan = 'solo';
-  let session = null;
+  const bar = new Element();
+  elements.set('.checkout-portal-status', bar);
+  const plans = ['solo', 'multi'].map((name) => {
+    const plan = new Element();
+    plan.dataset.checkoutPlan = name;
+    return plan;
+  });
+  elements.get('#checkout-auth-modal').hidden = true;
+  let currentSession = session;
+  let currentUser = session?.user || null;
+  let authListener;
+  const state = {
+    orders,
+    licenses: [],
+    calls: [],
+    checkoutError: null,
+    reconcileError: null,
+    resendError: null,
+    popups: [],
+    popupBlocked: false,
+    checkoutUrl: 'https://checkout.infinitepay.io/test/link',
+  };
+  function query(table) {
+    let rows = state[table === 'payment_orders' ? 'orders' : 'licenses'];
+    const builder = {
+      select: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      eq: (field, value) => {
+        rows = rows.filter((row) => row[field] === value);
+        return builder;
+      },
+      gte: (field, value) => {
+        rows = rows.filter((row) => row[field] >= value);
+        return builder;
+      },
+      not: (field) => {
+        rows = rows.filter((row) => row[field] !== null && row[field] !== undefined);
+        return builder;
+      },
+      then: (resolve, reject) => Promise.resolve({ data: rows, error: null }).then(resolve, reject),
+    };
+    return builder;
+  }
   const supabase = {
     auth: {
-      getSession: async () => ({ data: { session }, error: null }),
+      getSession: async () => ({ data: { session: currentSession }, error: null }),
+      getUser: async () => ({ data: { user: currentUser }, error: null }),
       signInWithPassword: async () => {
-        session = { access_token: 'test', user: { email_confirmed_at: 'confirmed' } };
+        currentUser = { id: 'user', email: 'buyer@example.com', email_confirmed_at: 'confirmed' };
+        currentSession = { access_token: 'test', user: currentUser };
         return { error: null };
       },
-      onAuthStateChange() {},
+      signOut: async () => {
+        currentSession = null;
+        currentUser = null;
+        return { error: null };
+      },
+      resend: async () => ({ error: state.resendError }),
+      onAuthStateChange(callback) {
+        authListener = callback;
+      },
     },
+    from: query,
     functions: {
-      invoke: async () => ({
-        error: {
-          context: new Response(JSON.stringify({ message: 'Falha ao criar checkout.' }), {
-            status: 503,
-          }),
-        },
-      }),
+      invoke: async (_name, options) => {
+        state.calls.push(options.body);
+        if (options.body.action === 'reconcile') {
+          if (state.reconcileError) return { error: state.reconcileError };
+          return { data: { paid: true }, error: null };
+        }
+        if (state.checkoutError) return { error: state.checkoutError };
+        return {
+          data: { checkout_url: state.checkoutUrl, order_nsu: 'order-1' },
+          error: null,
+        };
+      },
     },
   };
   const document = {
     querySelector: (selector) => elements.get(selector),
-    querySelectorAll: () => [plan],
+    querySelectorAll: () => plans,
     body: { classList: { add() {}, remove() {} } },
   };
   const window = {
-    location: { search: '', origin: 'https://faderdeck.com.br' },
+    location: {
+      search,
+      href: `https://faderdeck.com.br/${search}`,
+      origin: 'https://faderdeck.com.br',
+      reload() {},
+    },
+    history: {
+      replaceState(_state, _title, url) {
+        state.replacedUrl = url;
+      },
+    },
     requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn, delay) => {
+      if (!delay) queueMicrotask(fn);
+      return 1;
+    },
+    clearTimeout() {},
+    addEventListener() {},
+    open() {
+      if (state.popupBlocked) return null;
+      const popup = {
+        closed: false,
+        location: { replace: (url) => (popup.url = url) },
+        close: () => (popup.closed = true),
+      };
+      state.popups.push(popup);
+      return popup;
+    },
   };
   vm.runInNewContext(checkout.replace("import { supabase } from './auth-callback.js';", ''), {
     document,
@@ -134,11 +225,160 @@ test('checkout errors after login remain visible with a retry action', async () 
     URLSearchParams,
     __FADERDECK_VERSION__: '1.0.12',
   });
-  await plan.fire('click');
+  return {
+    elements,
+    plans,
+    state,
+    async auth(user) {
+      currentUser = user;
+      currentSession = user ? { access_token: 'test', user } : null;
+      authListener('SIGNED_IN', currentSession);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    setUser(user) {
+      currentUser = user;
+    },
+  };
+}
+
+function visibleActions(elements) {
+  return [
+    'checkout-account-open',
+    'checkout-account-signout',
+    'checkout-resend-confirmation',
+    'checkout-confirmed',
+    'checkout-refresh-status',
+    'checkout-retry',
+  ].filter((name) => !elements.get(`#${name}`).hidden);
+}
+
+const confirmedUser = { id: 'user', email: 'buyer@example.com', email_confirmed_at: 'confirmed' };
+
+test('checkout bar displays logged-out, unconfirmed and ready states exclusively', async () => {
+  const fixture = createCheckoutFixture();
+  const { elements, plans } = fixture;
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'logged_out');
+  assert.deepEqual(visibleActions(elements), ['checkout-account-open']);
+  await elements.get('#checkout-account-open').fire('click');
+  assert.equal(elements.get('#checkout-auth-modal').hidden, false);
+  await elements.get('#checkout-auth-close').fire('click');
+
+  await fixture.auth({ ...confirmedUser, email_confirmed_at: null });
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'unconfirmed_email');
+  assert.match(elements.get('#checkout-account-status').textContent, /buyer@example.com/);
+  assert.deepEqual(visibleActions(elements), [
+    'checkout-resend-confirmation',
+    'checkout-confirmed',
+  ]);
+  assert.ok(plans.every((button) => button.disabled));
+  await elements.get('#checkout-resend-confirmation').fire('click');
+  assert.match(elements.get('#checkout-status-feedback').textContent, /Enviamos/);
+  assert.equal(elements.get('#checkout-resend-confirmation').disabled, true);
+  fixture.setUser(confirmedUser);
+  await elements.get('#checkout-confirmed').fire('click');
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'ready');
+  assert.equal(
+    elements.get('#checkout-account-status').textContent,
+    'Conectado como buyer@example.com',
+  );
+  assert.deepEqual(visibleActions(elements), ['checkout-account-signout']);
+  assert.ok(plans.every((button) => !button.disabled));
+  await elements.get('#checkout-account-signout').fire('click');
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'logged_out');
+});
+
+test('a checkout opens a separate tab and a recent pending order survives reload', async () => {
+  const fixture = createCheckoutFixture();
+  await fixture.auth(confirmedUser);
+  await fixture.plans[0].fire('click');
+  assert.equal(fixture.state.popups[0].url, 'https://checkout.infinitepay.io/test/link');
+  assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'pending_payment');
+  assert.deepEqual(visibleActions(fixture.elements), ['checkout-refresh-status']);
+  assert.equal(fixture.state.calls[0].plan_type, 'solo');
+
+  const recent = {
+    order_nsu: 'pending',
+    status: 'pending',
+    created_at: new Date().toISOString(),
+    checkout_url: 'https://checkout.infinitepay.io/test',
+  };
+  const restored = createCheckoutFixture({ orders: [recent] });
+  await restored.auth(confirmedUser);
+  assert.equal(restored.elements.get('.checkout-portal-status').dataset.state, 'pending_payment');
+  const expired = createCheckoutFixture({
+    orders: [{ ...recent, created_at: new Date(Date.now() - 61 * 60 * 1000).toISOString() }],
+  });
+  await expired.auth(confirmedUser);
+  assert.equal(expired.elements.get('.checkout-portal-status').dataset.state, 'ready');
+});
+
+test('checkout errors after login remain visible with a retry action', async () => {
+  const fixture = createCheckoutFixture();
+  const { elements, state, plans } = fixture;
+  state.checkoutError = {
+    context: new Response(JSON.stringify({ message: 'Falha ao criar checkout.' }), { status: 503 }),
+  };
+  await plans[0].fire('click');
   elements.get('#checkout-auth-email').value = 'buyer@example.com';
   elements.get('#checkout-auth-password').value = 'password';
   await elements.get('#checkout-auth-form').fire('submit', { preventDefault() {} });
   assert.equal(elements.get('#checkout-auth-modal').hidden, true);
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'error');
   assert.equal(elements.get('#checkout-account-status').textContent, 'Falha ao criar checkout.');
-  assert.equal(elements.get('#checkout-retry').hidden, false);
+  assert.deepEqual(visibleActions(elements), ['checkout-retry']);
+  await fixture.auth(confirmedUser);
+  assert.equal(elements.get('#checkout-account-status').textContent, 'Falha ao criar checkout.');
+  assert.deepEqual(visibleActions(elements), ['checkout-retry']);
+  state.checkoutError = null;
+  await elements.get('#checkout-retry').fire('click');
+  assert.equal(elements.get('.checkout-portal-status').dataset.state, 'pending_payment');
+});
+
+test('checkout refuses blocked popups and untrusted provider URLs', async () => {
+  const fixture = createCheckoutFixture();
+  await fixture.auth(confirmedUser);
+  fixture.state.popupBlocked = true;
+  await fixture.plans[0].fire('click');
+  assert.match(fixture.elements.get('#checkout-account-status').textContent, /Permita pop-ups/);
+  assert.equal(fixture.state.calls.length, 0);
+  fixture.state.popupBlocked = false;
+  fixture.state.checkoutUrl = 'https://infinitepay.io.evil.example/link';
+  await fixture.elements.get('#checkout-retry').fire('click');
+  assert.match(
+    fixture.elements.get('#checkout-account-status').textContent,
+    /link de pagamento válido/,
+  );
+  assert.equal(fixture.state.popups[0].closed, true);
+});
+
+test('payment verification retries the reconciliation with return identifiers', async () => {
+  const recent = {
+    order_nsu: 'order-1',
+    status: 'pending',
+    created_at: new Date().toISOString(),
+    checkout_url: 'https://checkout.infinitepay.io/test',
+  };
+  const fixture = createCheckoutFixture({
+    orders: [recent],
+    search: '?payment=complete&order_nsu=order-1&transaction_nsu=txn&slug=slug',
+  });
+  fixture.state.reconcileError = { message: 'Falha na verificação' };
+  await fixture.auth(confirmedUser);
+  assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'error');
+  assert.deepEqual(visibleActions(fixture.elements), ['checkout-retry']);
+  fixture.state.reconcileError = null;
+  fixture.state.licenses = [{ status: 'active', plan_code: 'solo_30', max_devices: 1 }];
+  await fixture.elements.get('#checkout-retry').fire('click');
+  assert.equal(fixture.elements.get('.checkout-portal-status').dataset.state, 'ready');
+  assert.deepEqual(
+    { ...fixture.state.calls.at(-1) },
+    {
+      action: 'reconcile',
+      order_nsu: 'order-1',
+      transaction_nsu: 'txn',
+      slug: 'slug',
+    },
+  );
+  assert.equal(fixture.elements.get('#auth-feedback').hidden, false);
+  assert.equal(fixture.state.replacedUrl, 'https://faderdeck.com.br/');
 });

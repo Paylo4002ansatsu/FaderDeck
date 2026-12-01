@@ -50,9 +50,12 @@ não os adicione ao `.env` do site, às variáveis `VITE_`, ao renderer Electron
 ao Git. O Vite injeta a versão de `package.json` no bundle do portal, enviada no
 cabeçalho `x-app-version` ao iniciar o checkout; publique o site junto com cada
 atualização de versão. Assim, um site antigo não consegue se apresentar como uma
-versão mais nova suportada. Após o pagamento, o botão
-“Já paguei / Atualizar status” consulta `payment_orders` e `licenses` com as
-políticas RLS da própria conta.
+versão mais nova suportada. Após o pagamento, escolha **Continuar** na
+InfinitePay para retornar ao site com os dados da transação. O botão contextual
+“Já paguei / Verificar agora” verifica o pedido com a InfinitePay; caso o
+retorno não tenha os identificadores necessários, aguarde o webhook ou volte
+pelo botão **Continuar**. O checkout abre em outra aba, e pedidos pendentes com
+link criado são exibidos por até uma hora após a criação.
 
 O `vercel.json` constrói a página inicial e o guia do Windows a partir de `docs/` e publica `dist/`. No projeto
 Vercel, use a raiz do repositório como diretório do projeto para aplicar essa
