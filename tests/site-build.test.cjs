@@ -8,7 +8,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const root = path.join(__dirname, '..');
-const siteOrigin = 'https://fader-deck.vercel.app';
+const siteOrigin = 'https://faderdeck.com.br';
 
 test('production site includes its pages, internal links and referenced assets', (t) => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-site-test-'));
@@ -48,6 +48,11 @@ test('production site includes its pages, internal links and referenced assets',
     const pagePath = path.join(output, page);
     assert.ok(fs.existsSync(pagePath), `missing page ${page}`);
     const html = fs.readFileSync(pagePath, 'utf8');
+    assert.match(
+      html,
+      /<link rel="icon" href="\/favicon\.ico\?v=1" type="image\/x-icon" sizes="32x32"/,
+    );
+    assert.match(html, /<link rel="apple-touch-icon" href="\/faderdeck-icon\.png"/);
     for (const match of html.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)) {
       checkReference(match[1], page);
     }

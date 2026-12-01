@@ -11,7 +11,7 @@
 
 Transforme seu celular ou tablet em um controlador MIDI tátil por Wi-Fi local, com baixa latência. Controle sua música em softwares como Kontakt e ChurchDAW; MainStage e REAPER também podem receber MIDI, mas sua compatibilidade com o FaderDeck ainda não está documentada.
 
-**[Baixar o FaderDeck](https://github.com/Paylo4002ansatsu/FaderDeck/releases)** · **[Site oficial](https://fader-deck.vercel.app/)** · **[Novidades](CHANGELOG.md)**
+**[Baixar o FaderDeck](https://github.com/Paylo4002ansatsu/FaderDeck/releases)** · **[Site oficial](https://faderdeck.com.br/)** · **[Novidades](CHANGELOG.md)**
 
 ## Recursos
 
@@ -41,9 +41,9 @@ Para importar um painel e código de pareamento de uma ponte antiga, abra o menu
 3. Clique em **Conectar celular**, leia o QR Code e abra o endereço no navegador.
 4. Habilite a entrada **FaderDeck** na DAW e associe os controles usando MIDI Learn.
 
-**Dica para MIDI Learn:** antes de ativar o mapeamento, experimente subir o fader da DAW para 15% a 30% do curso e, depois, percorra todo o fader no FaderDeck. [Veja os quatro passos e orientações](https://fader-deck.vercel.app/guia-midi-windows.html#dica-midi-learn).
+**Dica para MIDI Learn:** antes de ativar o mapeamento, experimente subir o fader da DAW para 15% a 30% do curso e, depois, percorra todo o fader no FaderDeck. [Veja os quatro passos e orientações](https://faderdeck.com.br/guia-midi-windows.html#dica-midi-learn).
 
-Para espelhar mudanças da DAW, configure também a entrada MIDI no FaderDeck e o envio de retorno na DAW. Veja o [guia visual para Windows](https://fader-deck.vercel.app/guia-midi-windows.html) para ChurchDAW e Kontakt.
+Para espelhar mudanças da DAW, configure também a entrada MIDI no FaderDeck e o envio de retorno na DAW. Veja o [guia visual para Windows](https://faderdeck.com.br/guia-midi-windows.html) para ChurchDAW e Kontakt.
 
 No celular ou tablet, use a Grade para tocar faders e pads e o Palco para exibir somente os faders. A edição e as configurações ficam no computador; a opção de tela cheia depende do suporte do navegador.
 

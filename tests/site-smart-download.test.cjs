@@ -35,10 +35,10 @@ test('README and website links agree on a released version no newer than the app
     ),
   );
   assert.ok(rootReadme.includes('https://github.com/Paylo4002ansatsu/FaderDeck/releases'));
-  assert.ok(rootReadme.includes('https://fader-deck.vercel.app/'));
-  assert.ok(rootReadme.includes('https://fader-deck.vercel.app/guia-midi-windows.html'));
+  assert.ok(rootReadme.includes('https://faderdeck.com.br/'));
+  assert.ok(rootReadme.includes('https://faderdeck.com.br/guia-midi-windows.html'));
   assert.equal(rootReadme.includes('paylo4002ansatsu.github.io/FaderDeck'), false);
-  assert.ok(landingHtml.includes('https://fader-deck.vercel.app/faderdeck-icon.png'));
+  assert.ok(landingHtml.includes('https://faderdeck.com.br/faderdeck-icon.png'));
 });
 
 class FakeElement {

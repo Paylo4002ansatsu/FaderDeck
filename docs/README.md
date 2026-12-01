@@ -2,7 +2,7 @@
 
 Esta pasta contém a landing estática do FaderDeck, publicada pela Vercel.
 
-**Página:** <https://fader-deck.vercel.app/>
+**Página:** <https://faderdeck.com.br/>
 
 ## Conteúdo
 
@@ -19,7 +19,8 @@ O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$
 - `platform-detection.js`: detecção de plataforma e arquitetura, preservada.
 - `assets/product/`: captura real desktop do painel; estado sem ponte indicado no texto alternativo e na legenda. Capturas pendentes estão marcadas por placeholders com proporções indicadas.
 - `guia-midi-windows.html`, `guia-midi-windows.css` e `guia-assets/`: tutorial visual de Windows, folha de estilo externa e capturas associadas.
-- `public/faderdeck-icon.png`: ícone de marca publicado também em URL estável para compartilhamento.
+- `public/favicon.ico`: ícone da marca em 32 × 32 pixels para as abas do navegador.
+- `public/faderdeck-icon.png`: ícone de marca usado como favicon e publicado em URL estável para compartilhamento.
 
 ## Downloads e compatibilidade
 

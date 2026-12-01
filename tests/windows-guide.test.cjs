@@ -18,7 +18,7 @@ test('GitHub root README links to the Windows guide and local logo', () => {
   assert.match(readme, /^# FaderDeck$/m);
   assert.match(readme, /## Instalação e MIDI/);
   assert.match(readme, /loopMIDI/);
-  assert.match(readme, /https:\/\/fader-deck\.vercel\.app\/guia-midi-windows\.html/);
+  assert.match(readme, /https:\/\/faderdeck\.com\.br\/guia-midi-windows\.html/);
   assert.equal(fs.existsSync(path.join(root, 'README-ponte.md')), false);
 
   const imagePaths = [...readme.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1]);
