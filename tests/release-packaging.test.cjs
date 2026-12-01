@@ -145,5 +145,7 @@ test('tagged release publishes both platforms before updating site links', () =>
   const siteJob = workflow.split('update-site-download:')[1];
   assert.ok(siteJob, 'update-site-download job exists');
   assert.match(siteJob, /needs: publish-release/);
+  assert.match(siteJob, /always\(\)/);
+  assert.match(siteJob, /needs\.publish-release\.result == 'success'/);
   assert.match(siteJob, /update:site-download-version/);
 });
