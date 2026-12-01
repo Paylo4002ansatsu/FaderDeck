@@ -55,7 +55,13 @@ InfinitePay para retornar ao site com os dados da transação. O botão contextu
 “Já paguei / Verificar agora” verifica o pedido com a InfinitePay; caso o
 retorno não tenha os identificadores necessários, aguarde o webhook ou volte
 pelo botão **Continuar**. O checkout abre em outra aba, e pedidos pendentes com
-link criado são exibidos por até uma hora após a criação.
+link criado são exibidos por até uma hora após a criação. No desktop, “Já paguei / Verificar pagamento”
+revalida a licença e tenta reconciliar o último pedido pendente.
+
+O teste gratuito começa na primeira validação do computador pelo servidor e
+dura sete dias corridos. Uma conta nova em um computador já utilizado mantém o
+prazo anterior, sem reiniciar o teste. Quando expira, a conta continua podendo
+comprar uma licença; depois da confirmação, a licença substitui o trial.
 
 O `vercel.json` constrói a página inicial e o guia do Windows a partir de `docs/` e publica `dist/`. No projeto
 Vercel, use a raiz do repositório como diretório do projeto para aplicar essa

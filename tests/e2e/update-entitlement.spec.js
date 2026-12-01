@@ -10,7 +10,16 @@ const { createWebSocketGateway } = require('../../bridge/websocket-gateway.cjs')
 const root = path.resolve(__dirname, '../..');
 
 async function createFixture(entitlement, expired) {
-  const state = { entitlement, expired, sends: [], updateChecks: 0, selections: 0 };
+  const state = {
+    entitlement,
+    expired,
+    sends: [],
+    updateChecks: 0,
+    selections: 0,
+    checkouts: [],
+    paymentReady: false,
+    activations: 0,
+  };
   let port = 0;
   let layout = { version: 0, pages: [], activePageId: '' };
   let initialized = false;
@@ -56,10 +65,27 @@ async function createFixture(entitlement, expired) {
       persistLayout: async () => {},
       broadcast: (message) => gateway.broadcast(message),
       entitlementService: service,
+      activateOperationalBridge: async () => {
+        state.activations += 1;
+        return true;
+      },
       supabaseClient: {
         isSupabaseConfigured: () => true,
         getCurrentSession: async () => ({ user: { id: 'user', email: 'user@example.com' } }),
-        invokeEdgeFunction: async () => ({ trial: {}, expired: state.expired }),
+        invokeEdgeFunction: async (name, body) => {
+          if (name === 'trial-status') return { trial: {}, expired: state.expired };
+          if (body.action === 'reconcile') {
+            if (!state.paymentReady)
+              throw Object.assign(new Error('Volte pelo botão Continuar no checkout.'), {
+                status: 409,
+                code: 'PAYMENT_DETAILS_REQUIRED',
+              });
+            state.entitlement = { allowed: true, kind: 'license', plan_code: 'solo_30' };
+            return { paid: true };
+          }
+          state.checkouts.push(body.plan_type);
+          return { checkout_url: 'https://checkout.infinitepay.io/test/link' };
+        },
       },
       updateChecker: {
         checkForUpdate: async () => {
@@ -180,6 +206,40 @@ test('expired trial takes priority and the real gateway still blocks MIDI', asyn
   }
 });
 
+test('expired user can buy, see payment errors and unlock MIDI after confirmation', async ({
+  page,
+  context,
+}) => {
+  const fixture = await createFixture(
+    { allowed: false, kind: 'trial', code: 'TRIAL_EXPIRED' },
+    true,
+  );
+  await context.route('https://checkout.infinitepay.io/**', (route) =>
+    route.fulfill({ status: 200, body: 'Checkout de teste' }),
+  );
+  try {
+    await injectDesktopScripts(page, fixture);
+    await expect(page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Assinar Plano Multi (R$ 50)' })).toBeVisible();
+    const popupPromise = page.waitForEvent('popup');
+    await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
+    const popup = await popupPromise;
+    await popup.close();
+    expect(fixture.state.checkouts).toEqual(['solo']);
+    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await expect(page.getByText('Volte pelo botão Continuar no checkout.')).toBeVisible();
+    expect(await sendMidi(page, true)).toMatchObject({ code: 'ENTITLEMENT_REQUIRED' });
+    fixture.state.paymentReady = true;
+    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await expect(page.locator('.fdqr-access')).toHaveCount(0);
+    expect(fixture.state.activations).toBe(1);
+    expect(await sendMidi(page, false)).toBeNull();
+    await expect.poll(() => fixture.state.sends).toEqual([[144, 60, 100]]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('waits for the account response before displaying an available update', async ({ page }) => {
   const fixture = await createFixture({ allowed: false, kind: 'none' }, true);
   let releaseStatus;
@@ -219,6 +279,35 @@ test('does not open the update when the account cannot be checked', async ({ pag
     await expect.poll(() => fixture.state.updateChecks).toBe(1);
     await page.evaluate(() => window.__fdGetAccountStatus());
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a validation failure is not presented as an expired trial', async ({ page }) => {
+  const fixture = await createFixture(
+    {
+      allowed: false,
+      kind: 'none',
+      reason: 'server_validation_failed',
+      message: 'Não foi possível verificar sua licença no servidor. Tente novamente.',
+    },
+    true,
+  );
+  try {
+    await injectDesktopScripts(page, fixture);
+    await expect(
+      page.getByText('Não foi possível verificar sua licença no servidor. Tente novamente.'),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Período de Avaliação Encerrado' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText('Seu acesso expirou.', { exact: false })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Atualizar licença / Já paguei' }).click();
+    await expect(
+      page.getByText('Não foi possível verificar sua licença no servidor. Tente novamente.'),
+    ).toBeVisible();
+    expect(fixture.state.activations).toBe(0);
   } finally {
     await fixture.close();
   }

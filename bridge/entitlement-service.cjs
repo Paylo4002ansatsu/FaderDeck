@@ -13,7 +13,13 @@ function deniedEntitlement(reason) {
       ? 'O relógio do sistema foi alterado. Conecte-se à internet para revalidar o acesso.'
       : reason === 'offline_unavailable'
         ? 'Conecte-se à internet para validar seu acesso neste computador.'
-        : undefined;
+        : reason === 'session_unavailable'
+          ? 'Não foi possível validar sua sessão. Verifique a conexão e tente novamente.'
+          : reason === 'validation_superseded'
+            ? 'A verificação foi interrompida por outra consulta. Tente novamente.'
+            : reason === 'server_validation_failed' || reason === 'invalid_server_response'
+              ? 'Não foi possível verificar sua licença no servidor. Tente novamente.'
+              : undefined;
   return {
     allowed: false,
     kind: 'none',

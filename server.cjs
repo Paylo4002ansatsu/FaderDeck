@@ -48,6 +48,7 @@ let layoutSeedOwner = null;
 let initialized = false;
 let shutdownPromise = null;
 let entitlementRefreshTimer = null;
+let operationalActivation = null;
 let secureStorage;
 if (process.versions.electron) {
   const safeStorage = require('electron').safeStorage;
@@ -99,7 +100,17 @@ function initialize() {
 }
 
 async function activateOperationalBridge() {
+  if (operationalActivation) return operationalActivation;
   if (connectionManager) return true;
+  operationalActivation = startOperationalBridge();
+  try {
+    return await operationalActivation;
+  } finally {
+    operationalActivation = null;
+  }
+}
+
+async function startOperationalBridge() {
   const entitlement = await entitlementService.getEntitlement({ onlineOnly: true });
   if (entitlement?.allowed !== true) return false;
 
@@ -224,6 +235,7 @@ const httpHandler = createHttpHandler({
   persistLayout,
   broadcast,
   entitlementService,
+  activateOperationalBridge,
   supabaseClient,
   loginLimiter,
   pairingLimiter,

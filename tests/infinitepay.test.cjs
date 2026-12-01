@@ -110,6 +110,7 @@ test('fixed Solo/Multi prices and link payload are in centavos with single payme
   assert.deepEqual(payload.options, {
     single_payment: true,
     valid_until: '2026-01-01T11:00:00.000Z',
+    payment_methods_enabled: ['credit_card', 'pix'],
   });
   assert.equal(
     infinitepay.extractCheckoutUrl({ link: 'https://checkout.infinitepay.io/pay/abc' }),
@@ -253,6 +254,7 @@ test('checkout creation inserts a pending order and saves a mocked InfinitePay l
   assert.equal(requestBody.order_nsu, 'FD-test-aaaaaaaa');
   assert.equal(requestBody.items[0].price, 3000);
   assert.equal(requestBody.options.single_payment, true);
+  assert.deepEqual(requestBody.options.payment_methods_enabled, ['credit_card', 'pix']);
   const expiration = Date.parse(requestBody.options.valid_until);
   assert.ok(expiration >= before + 60 * 60 * 1000);
   assert.ok(expiration <= Date.now() + 60 * 60 * 1000);
@@ -356,6 +358,47 @@ test('webhook confirms through payment_check and fulfills exactly once after a m
   assert.equal(fixture.calls.rpc[0].name, 'fulfill_infinitepay_payment');
   assert.equal(fixture.calls.rpc[0].args.p_amount_cents, 5000);
   assert.equal(fixture.calls.rpc[0].args.p_capture_method, 'credit_card');
+});
+
+test('a Pix payment is fulfilled only after server-side confirmation', async () => {
+  const [, , webhookModule] = await modulesPromise;
+  const fixture = webhookSupabaseFixture({
+    order_nsu: 'FD-pix-test',
+    user_id: 'user-1',
+    plan_type: 'solo',
+    amount_cents: 3000,
+    status: 'pending',
+    slug: 'invoice-pix',
+  });
+  let checks = 0;
+  const handler = webhookModule.createInfinitePayWebhookHandler({
+    createPrivilegedClient: () => fixture.client,
+    getEnv: (key) =>
+      ({ INFINITEPAY_HANDLE: 'faderdeck', INFINITEPAY_API_KEY: 'test-only-key' })[key],
+    fetchImpl: async (url) => {
+      assert.equal(url, 'https://api.checkout.infinitepay.io/payment_check');
+      checks += 1;
+      return new Response(
+        JSON.stringify({ success: true, paid: true, amount: 3000, capture_method: 'pix' }),
+        { status: 200 },
+      );
+    },
+    logError() {},
+  });
+  const result = await responseJson(
+    await handler(
+      webhookRequest({
+        order_nsu: 'FD-pix-test',
+        transaction_nsu: 'txn-pix',
+        slug: 'invoice-pix',
+      }),
+    ),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(checks, 1);
+  assert.equal(fixture.calls.rpc.length, 1);
+  assert.equal(fixture.calls.rpc[0].args.p_capture_method, 'pix');
+  assert.equal(fixture.calls.rpc[0].args.p_amount_cents, 3000);
 });
 
 test('duplicate webhook is idempotent and does not call payment_check or create another license', async () => {

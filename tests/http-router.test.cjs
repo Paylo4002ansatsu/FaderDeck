@@ -12,6 +12,7 @@ async function createFixture({
   supabaseClient,
   updateChecker,
   loginLimiter,
+  activateOperationalBridge,
 } = {}) {
   let port = 0;
   let selectedPortCalls = 0;
@@ -43,6 +44,7 @@ async function createFixture({
       persistLayout: async () => {},
       broadcast() {},
       entitlementService,
+      activateOperationalBridge,
       supabaseClient,
       updateChecker,
       loginLimiter,
@@ -289,6 +291,185 @@ test('checkout route preserves APP_OUTDATED from the Supabase Edge Function', as
   assert.equal(response.status, 426);
   assert.equal(response.body.code, 'APP_OUTDATED');
   assert.equal(response.body.minVersion, '1.0.13');
+});
+
+test('expired trial permits checkout, blocks MIDI and activates a confirmed license', async (t) => {
+  let paid = false;
+  let activated = 0;
+  const calls = [];
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () =>
+        paid
+          ? { allowed: true, kind: 'license', plan_code: 'solo_30' }
+          : { allowed: false, kind: 'trial', code: 'TRIAL_EXPIRED' },
+    },
+    activateOperationalBridge: async () => {
+      activated += 1;
+      return true;
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name, body) => {
+        calls.push([name, body]);
+        if (name === 'trial-status') return { trial: {}, expired: true };
+        if (body.action === 'reconcile') {
+          paid = true;
+          return { paid: true };
+        }
+        return { checkout_url: 'https://checkout.infinitepay.io/pay/abc' };
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  assert.equal((await request(fixture, '/api/ports/select', {}, 'POST')).status, 403);
+  assert.equal(
+    (await request(fixture, '/api/account/checkout', { plan_type: 'solo' }, 'POST')).status,
+    200,
+  );
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.session.authenticated, true);
+  assert.equal(result.body.entitlement.kind, 'license');
+  assert.equal(result.body.trial_expired, false);
+  assert.equal(activated, 1);
+  assert.ok(
+    calls.some(([name, body]) => name === 'create-checkout' && body.action === 'reconcile'),
+  );
+  assert.equal((await request(fixture, '/api/ports/select', {}, 'POST')).status, 200);
+});
+
+test('payment verification surfaces missing return identifiers without activating MIDI', async (t) => {
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () => ({ allowed: false, kind: 'trial', code: 'TRIAL_EXPIRED' }),
+    },
+    activateOperationalBridge: async () =>
+      assert.fail('unconfirmed payment must not activate MIDI'),
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name) => {
+        if (name === 'trial-status') return { trial: {}, expired: true };
+        throw Object.assign(new Error('Volte pelo botão Continuar no checkout.'), {
+          status: 409,
+          code: 'PAYMENT_DETAILS_REQUIRED',
+        });
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, 'PAYMENT_DETAILS_REQUIRED');
+  assert.match(result.body.error, /Continuar/);
+});
+
+test('refresh activates an already paid license without reconciling an old pending order', async (t) => {
+  let activated = 0;
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async (options) => {
+        assert.equal(options.onlineOnly, true);
+        return { allowed: true, kind: 'license', plan_code: 'solo_30' };
+      },
+    },
+    activateOperationalBridge: async () => {
+      activated++;
+      return true;
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name) => {
+        assert.equal(name, 'trial-status');
+        return { trial: {}, expired: true };
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.entitlement.kind, 'license');
+  assert.equal(result.body.trial_expired, false);
+  assert.equal(activated, 1);
+});
+
+test('refresh does not use offline cache or reconcile after a validation failure', async (t) => {
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () => ({
+        allowed: false,
+        kind: 'none',
+        reason: 'server_validation_failed',
+        message: 'Não foi possível verificar sua licença no servidor. Tente novamente.',
+      }),
+    },
+    activateOperationalBridge: async () => assert.fail('must not activate'),
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async (name) => {
+        assert.equal(name, 'trial-status');
+        return { trial: {}, expired: true };
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'LICENSE_VALIDATION_FAILED');
+  assert.match(result.body.error, /verificar sua licença/);
+});
+
+test('refresh cannot activate a cached license when the session is offline', async (t) => {
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () => assert.fail('must not use offline cache'),
+    },
+    activateOperationalBridge: async () => assert.fail('must not activate'),
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => {
+        throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(fixture, '/api/account/payment/reconcile', {}, 'POST');
+  assert.equal(result.status, 502);
+  assert.equal(result.body.code, 'PAYMENT_VERIFICATION_FAILED');
+});
+
+test('logging in with a paid license starts the bridge despite an expired trial', async (t) => {
+  let activated = 0;
+  const fixture = await createFixture({
+    entitlementService: {
+      getEntitlement: async () => ({ allowed: true, kind: 'license', plan_code: 'solo_30' }),
+    },
+    activateOperationalBridge: async () => {
+      activated++;
+      return true;
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      signInWithEmailAndPassword: async () => {},
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async () => ({ trial: {}, expired: true }),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const result = await request(
+    fixture,
+    '/api/account/login',
+    { email: 'user@example.com', password: 'password' },
+    'POST',
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.body.entitlement.kind, 'license');
+  assert.equal(result.body.trial_expired, false);
+  assert.equal(activated, 1);
 });
 
 test('rejects invalid device identifiers before invoking the backend', async (t) => {

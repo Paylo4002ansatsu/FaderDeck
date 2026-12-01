@@ -159,7 +159,7 @@ function renderAccountStatus(status) {
       deviceList.appendChild(row);
     }
     const upgrade = document.createElement('a');
-    upgrade.href = 'https://fader-deck.vercel.app';
+    upgrade.href = 'https://faderdeck.com.br';
     upgrade.target = '_blank';
     upgrade.rel = 'noopener noreferrer';
     upgrade.textContent = 'Fazer upgrade (R$ 50)';
@@ -646,7 +646,7 @@ document.querySelector('#account-payment-refresh').addEventListener('click', asy
   button.textContent = 'Consultando…';
   accountMessageElement.textContent = 'Revalidando sua licença com o servidor…';
   try {
-    const status = await requestJson('/api/account/status');
+    const status = await requestJson('/api/account/payment/reconcile', { method: 'POST' });
     renderAccountStatus(status);
     accountMessageElement.textContent =
       status.entitlement?.allowed && status.entitlement.kind === 'license'

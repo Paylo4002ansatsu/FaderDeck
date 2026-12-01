@@ -1,20 +1,23 @@
 BEGIN;
-SELECT extensions.plan(23);
+SELECT extensions.plan(26);
 
 INSERT INTO auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at
 ) VALUES
   ('00000000-0000-4000-8000-000000000301', 'authenticated', 'authenticated', 'payment-owner@example.invalid', '', pg_catalog.now(), pg_catalog.now(), pg_catalog.now()),
-  ('00000000-0000-4000-8000-000000000302', 'authenticated', 'authenticated', 'payment-other@example.invalid', '', pg_catalog.now(), pg_catalog.now(), pg_catalog.now());
+  ('00000000-0000-4000-8000-000000000302', 'authenticated', 'authenticated', 'payment-other@example.invalid', '', pg_catalog.now(), pg_catalog.now(), pg_catalog.now()),
+  ('00000000-0000-4000-8000-000000000303', 'authenticated', 'authenticated', 'payment-expired@example.invalid', '', pg_catalog.now(), pg_catalog.now(), pg_catalog.now());
 
 INSERT INTO public.customers (id, auth_user_id, email) VALUES
   ('10000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000301', 'payment-owner@example.invalid'),
-  ('10000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'payment-other@example.invalid');
+  ('10000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000302', 'payment-other@example.invalid'),
+  ('10000000-0000-4000-8000-000000000303', '00000000-0000-4000-8000-000000000303', 'payment-expired@example.invalid');
 
 INSERT INTO public.payment_orders (order_nsu, user_id, plan_type, amount_cents, status, slug) VALUES
   ('FD-pgtap-solo', '00000000-0000-4000-8000-000000000301', 'solo', 3000, 'pending', 'slug-solo'),
   ('FD-pgtap-multi', '00000000-0000-4000-8000-000000000301', 'multi', 5000, 'pending', 'slug-multi'),
-  ('FD-pgtap-other', '00000000-0000-4000-8000-000000000302', 'solo', 3000, 'pending', 'slug-other');
+  ('FD-pgtap-other', '00000000-0000-4000-8000-000000000302', 'solo', 3000, 'pending', 'slug-other'),
+  ('FD-pgtap-expired', '00000000-0000-4000-8000-000000000303', 'solo', 3000, 'pending', 'slug-expired');
 
 INSERT INTO public.trials (customer_id, starts_at, ends_at, status, device_trial_bound)
 VALUES (
@@ -22,6 +25,12 @@ VALUES (
   pg_catalog.now() - interval '1 day',
   pg_catalog.now() + interval '6 days',
   'active',
+  true
+), (
+  '10000000-0000-4000-8000-000000000303',
+  pg_catalog.now() - interval '8 days',
+  pg_catalog.now() - interval '1 day',
+  'expired',
   true
 );
 INSERT INTO public.device_trials (
@@ -32,6 +41,13 @@ INSERT INTO public.device_trials (
   'payment-owner@example.invalid',
   pg_catalog.now() - interval '1 day',
   pg_catalog.now() + interval '6 days',
+  true
+), (
+  pg_catalog.repeat('b', 64),
+  '00000000-0000-4000-8000-000000000303',
+  'payment-expired@example.invalid',
+  pg_catalog.now() - interval '8 days',
+  pg_catalog.now() - interval '1 day',
   true
 );
 
@@ -79,6 +95,10 @@ RESET ROLE;
 
 SET LOCAL ROLE service_role;
 SELECT extensions.is(
+  public.validate_device_entitlement('10000000-0000-4000-8000-000000000303', repeat('b', 64), 'Test')->>'code',
+  'TRIAL_EXPIRED', 'Expired trial blocks access before payment'
+);
+SELECT extensions.is(
   public.fulfill_infinitepay_payment('FD-pgtap-solo', 'txn-solo', 'slug-solo', 'pix', 'https://receipt.invalid/solo', 3000)->>'paid',
   'true', 'confirmed Solo order is fulfilled'
 );
@@ -88,6 +108,14 @@ SELECT extensions.is((SELECT plan_code FROM public.licenses WHERE order_id = (SE
 SELECT extensions.is((SELECT max_devices FROM public.licenses WHERE order_id = (SELECT id FROM public.orders WHERE provider_order_id = 'FD-pgtap-solo')), 1, 'Solo license allows one device');
 SELECT extensions.is((SELECT status FROM public.trials WHERE customer_id = '10000000-0000-4000-8000-000000000301'), 'cancelled', 'purchase terminates the account trial');
 SELECT extensions.is((SELECT enabled FROM public.device_trials WHERE machine_id = pg_catalog.repeat('a', 64)), false, 'purchase disables the account device trial');
+SELECT extensions.is(
+  public.fulfill_infinitepay_payment('FD-pgtap-expired', 'txn-expired', 'slug-expired', 'pix', NULL, 3000)->>'paid',
+  'true', 'Payment is fulfilled for an expired trial'
+);
+SELECT extensions.is(
+  public.validate_device_entitlement('10000000-0000-4000-8000-000000000303', repeat('b', 64), 'Test')->>'kind',
+  'license', 'Paid license supersedes the expired trial on the same device'
+);
 SELECT extensions.is(
   public.fulfill_infinitepay_payment('FD-pgtap-solo', 'txn-solo', 'slug-solo', 'pix', 'https://receipt.invalid/solo', 3000)->>'already_processed',
   'true', 'repeated fulfillment is idempotent'

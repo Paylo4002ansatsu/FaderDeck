@@ -132,6 +132,7 @@ function safeEntitlement(entitlement) {
     ...(typeof entitlement?.plan_code === 'string' ? { plan_code: entitlement.plan_code } : {}),
     ...(Number.isInteger(entitlement?.max_devices) ? { max_devices: entitlement.max_devices } : {}),
     ...(typeof entitlement?.code === 'string' ? { code: entitlement.code } : {}),
+    ...(typeof entitlement?.reason === 'string' ? { reason: entitlement.reason } : {}),
     ...(typeof entitlement?.message === 'string' ? { message: entitlement.message } : {}),
     ...(Array.isArray(entitlement?.devices)
       ? {
@@ -176,6 +177,7 @@ function createHttpHandler({
   persistLayout,
   broadcast,
   entitlementService,
+  activateOperationalBridge,
   supabaseClient = defaultSupabaseClient,
   updateChecker = { checkForUpdate: async () => null },
   loginLimiter = createLoginAttemptLimiter(),
@@ -187,7 +189,7 @@ function createHttpHandler({
     },
   };
 
-  async function getAccountStatus() {
+  async function getAccountStatus({ onlineOnly = false } = {}) {
     const supabaseConfigured = supabaseClient.isSupabaseConfigured();
     let session;
     let offlineEntitlement;
@@ -199,7 +201,7 @@ function createHttpHandler({
       try {
         session = await supabaseClient.getCurrentSession();
       } catch (error) {
-        if (!isNetworkFailure(error)) throw error;
+        if (onlineOnly || !isNetworkFailure(error)) throw error;
         offlineEntitlement = await activeEntitlementService.getEntitlement();
         session = activeEntitlementService.getOfflineSession?.();
       }
@@ -222,7 +224,12 @@ function createHttpHandler({
     }
 
     const trialAvailable = Boolean(
-      session && trialStatus && !trialStatus.trial && entitlement.kind !== 'license',
+      session &&
+      trialStatus &&
+      !trialStatus.trial &&
+      entitlement.kind !== 'license' &&
+      !entitlement.reason &&
+      entitlement.code !== 'APP_OUTDATED',
     );
 
     return {
@@ -238,7 +245,9 @@ function createHttpHandler({
       current_version: supabaseClient.getAppVersion?.() ?? null,
       supabase_configured: supabaseConfigured,
       trial_available: trialAvailable,
-      trial_expired: trialStatus?.expired === true || entitlement.code === 'TRIAL_EXPIRED',
+      trial_expired:
+        !(entitlement.allowed && entitlement.kind === 'license') &&
+        (trialStatus?.expired === true || entitlement.code === 'TRIAL_EXPIRED'),
     };
   }
 
@@ -389,6 +398,7 @@ function createHttpHandler({
         pathname === '/api/account/devices/remove' ||
         pathname === '/api/account/devices/activate' ||
         pathname === '/api/account/checkout' ||
+        pathname === '/api/account/payment/reconcile' ||
         pathname === '/api/account/trial/start' ||
         pathname === '/api/account/logout'
       ) {
@@ -473,6 +483,50 @@ function createHttpHandler({
           }
         }
 
+        if (pathname === '/api/account/payment/reconcile') {
+          try {
+            const session = await supabaseClient.getCurrentSession();
+            if (!session) {
+              return sendJson(response, 401, {
+                code: 'AUTHENTICATION_REQUIRED',
+                error: 'Entre na sua conta antes de verificar o pagamento.',
+              });
+            }
+            let status = await getAccountStatus({ onlineOnly: true });
+            if (status.entitlement.reason) {
+              return sendJson(response, status.entitlement.code === 'APP_OUTDATED' ? 426 : 503, {
+                code: status.entitlement.code || 'LICENSE_VALIDATION_FAILED',
+                error: status.entitlement.message || 'Não foi possível verificar sua licença.',
+              });
+            }
+            if (!(status.entitlement.allowed && status.entitlement.kind === 'license')) {
+              await supabaseClient.invokeEdgeFunction('create-checkout', { action: 'reconcile' });
+              status = await getAccountStatus({ onlineOnly: true });
+              if (status.entitlement.reason) {
+                return sendJson(response, status.entitlement.code === 'APP_OUTDATED' ? 426 : 503, {
+                  code: status.entitlement.code || 'LICENSE_VALIDATION_FAILED',
+                  error: status.entitlement.message || 'Não foi possível verificar sua licença.',
+                });
+              }
+            }
+            if (status.entitlement.allowed && status.entitlement.kind === 'license') {
+              if (activateOperationalBridge && !(await activateOperationalBridge())) {
+                return sendJson(response, 503, {
+                  code: 'BRIDGE_ACTIVATION_FAILED',
+                  error: 'Licença confirmada, mas não foi possível iniciar a ponte MIDI.',
+                });
+              }
+            }
+            return sendJson(response, 200, status);
+          } catch (error) {
+            const status = Number.isInteger(error?.status) ? error.status : 502;
+            return sendJson(response, status, {
+              code: error?.code || 'PAYMENT_VERIFICATION_FAILED',
+              error: error?.message || 'Não foi possível verificar o pagamento.',
+            });
+          }
+        }
+
         if (pathname === '/api/account/login') {
           const address = requestAddress(request);
           const limit = loginLimiter.begin(address);
@@ -515,13 +569,33 @@ function createHttpHandler({
                       : 'Não foi possível conectar ao serviço de autenticação. Tente novamente.',
               });
             }
+            let status;
             try {
-              return sendJson(response, 200, await activateTrialIfAvailable());
+              status = await activateTrialIfAvailable();
             } catch {
               return sendJson(response, 502, {
                 code: 'TRIAL_ACTIVATION_FAILED',
                 error:
                   'Sua conta foi autenticada, mas não foi possível iniciar o teste grátis. Tente novamente.',
+              });
+            }
+            try {
+              if (
+                status.entitlement.allowed &&
+                activateOperationalBridge &&
+                !(await activateOperationalBridge())
+              ) {
+                return sendJson(response, 503, {
+                  code: 'BRIDGE_ACTIVATION_FAILED',
+                  error: 'Acesso confirmado, mas não foi possível iniciar a ponte MIDI.',
+                });
+              }
+              return sendJson(response, 200, status);
+            } catch {
+              console.error('Não foi possível iniciar a ponte MIDI após autenticar.');
+              return sendJson(response, 502, {
+                code: 'BRIDGE_ACTIVATION_FAILED',
+                error: 'Acesso confirmado, mas não foi possível iniciar a ponte MIDI.',
               });
             }
           } finally {

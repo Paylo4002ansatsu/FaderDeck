@@ -40,18 +40,31 @@ Deno.serve(async (request: Request): Promise<Response> => {
         .from('trials')
         .update({ status: 'expired' })
         .eq('id', trial.id)
+        .eq('status', trial.status)
+        .eq('ends_at', trial.ends_at)
         .select('id, customer_id, starts_at, ends_at, status')
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         throw updateError;
       }
-      currentTrial = updatedTrial;
+      if (updatedTrial) {
+        currentTrial = updatedTrial;
+      } else {
+        const { data: latestTrial, error: latestError } = await supabase
+          .from('trials')
+          .select('id, customer_id, starts_at, ends_at, status')
+          .eq('id', trial.id)
+          .single();
+        if (latestError) throw latestError;
+        currentTrial = latestTrial;
+      }
     }
 
     return jsonResponse({
       active: currentTrial.status === 'active' && now.getTime() < Date.parse(currentTrial.ends_at),
-      expired,
+      expired:
+        currentTrial.status !== 'cancelled' && now.getTime() >= Date.parse(currentTrial.ends_at),
       server_time: serverTime,
       trial: currentTrial,
     });

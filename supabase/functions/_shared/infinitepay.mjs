@@ -54,7 +54,11 @@ export function buildCheckoutPayload({
     customer: { email: customerEmail.trim().toLowerCase() },
     webhook: { url: webhookUrl, events: ['paid'] },
     redirect_url: redirectUrl,
-    options: { single_payment: true, valid_until: new Date(now() + 60 * 60 * 1000).toISOString() },
+    options: {
+      single_payment: true,
+      valid_until: new Date(now() + 60 * 60 * 1000).toISOString(),
+      payment_methods_enabled: ['credit_card', 'pix'],
+    },
   };
 }
 

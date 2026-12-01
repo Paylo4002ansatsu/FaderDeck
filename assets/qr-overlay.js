@@ -182,7 +182,7 @@
   function accountStatusText(status) {
     if (!status?.session?.authenticated) return 'Não autenticado';
     const entitlement = status.entitlement || {};
-    if (entitlement.kind === 'license') {
+    if (entitlement.allowed === true && entitlement.kind === 'license') {
       return entitlement.plan_code === 'solo_30'
         ? 'Plano Individual — R$ 30 (1 dispositivo)'
         : entitlement.plan_code === 'multi_50'
@@ -196,7 +196,11 @@
         ? `Teste Grátis · ${days} ${days === 1 ? 'dia restante' : 'dias restantes'}`
         : 'Teste Grátis';
     }
-    return 'Expirado';
+    if (status.app_outdated || entitlement.code === 'APP_OUTDATED') return 'Atualização necessária';
+    if (entitlement.reason) return 'Verificação indisponível';
+    return status.trial_expired || entitlement.code === 'LICENSE_EXPIRED'
+      ? 'Expirado'
+      : 'Acesso indisponível';
   }
 
   function renderAccountIndicator(status) {
@@ -300,7 +304,9 @@
       authenticated &&
       status.trial_expired === true &&
       status.entitlement?.allowed !== true &&
-      status.entitlement?.kind !== 'license';
+      status.entitlement?.kind !== 'license' &&
+      !status.entitlement?.reason &&
+      !status.app_outdated;
     title.textContent = authenticated
       ? trialExpired
         ? 'Período de Avaliação Encerrado'
@@ -317,17 +323,21 @@
     message.textContent =
       errorMessage ||
       status?.entitlement?.message ||
-      (status?.supabase_configured === false
-        ? 'A autenticação ainda não está configurada neste ambiente.'
-        : status?.entitlement?.allowed === true && status.entitlement.kind === 'trial'
-          ? `Teste de 7 dias ativo. Término: ${status.entitlement.expires_at || 'consulte sua conta'}.`
-          : status?.entitlement?.allowed === true
-            ? 'Sua licença está ativa.'
-            : status?.session?.authenticated
-              ? status.trial_available
-                ? 'Sua conta pode iniciar o teste grátis de 7 dias.'
-                : 'Seu acesso expirou. Adquira uma licença para continuar.'
-              : '');
+      (status?.app_outdated
+        ? 'Esta versão do FaderDeck foi descontinuada. Atualize para continuar.'
+        : status?.supabase_configured === false
+          ? 'A autenticação ainda não está configurada neste ambiente.'
+          : status?.entitlement?.allowed === true && status.entitlement.kind === 'trial'
+            ? `Teste de 7 dias ativo. Término: ${status.entitlement.expires_at || 'consulte sua conta'}.`
+            : status?.entitlement?.allowed === true
+              ? 'Sua licença está ativa.'
+              : status?.session?.authenticated
+                ? status.trial_available
+                  ? 'Sua conta pode iniciar o teste grátis de 7 dias.'
+                  : trialExpired
+                    ? 'Seu acesso expirou. Adquira uma licença para continuar.'
+                    : 'Não foi possível confirmar seu acesso. Atualize sua licença e tente novamente.'
+                : '');
     message.hidden = !message.textContent;
     accountPanel.appendChild(message);
 
@@ -380,7 +390,7 @@
         devices.appendChild(row);
       }
       const upgrade = document.createElement('a');
-      upgrade.href = 'https://fader-deck.vercel.app';
+      upgrade.href = 'https://faderdeck.com.br';
       upgrade.target = '_blank';
       upgrade.rel = 'noopener noreferrer';
       upgrade.textContent = 'Fazer upgrade (R$ 50)';
@@ -845,7 +855,7 @@
       const footer = document.createElement('div');
       footer.className = 'fdqr-access-footer';
       const purchaseLink = document.createElement('a');
-      purchaseLink.href = 'https://fader-deck.vercel.app/';
+      purchaseLink.href = 'https://faderdeck.com.br/';
       purchaseLink.target = '_blank';
       purchaseLink.rel = 'noopener noreferrer';
       purchaseLink.textContent = 'Comprar uma licença';
@@ -889,14 +899,78 @@
       status.entitlement?.allowed !== true &&
       !status.trial_available
     ) {
-      const purchase = document.createElement('a');
-      purchase.href = 'https://fader-deck.vercel.app/';
-      purchase.target = '_blank';
-      purchase.rel = 'noopener noreferrer';
-      purchase.textContent = 'Adquirir licença';
       const row = document.createElement('div');
       row.className = 'fdqr-btnrow';
-      row.appendChild(purchase);
+      for (const [plan, label] of [
+        ['solo', 'Assinar Plano Solo (R$ 30)'],
+        ['multi', 'Assinar Plano Multi (R$ 50)'],
+      ]) {
+        const purchase = document.createElement('button');
+        purchase.className = 'fdqr-act';
+        purchase.type = 'button';
+        purchase.textContent = label;
+        purchase.addEventListener('click', async () => {
+          for (const button of row.querySelectorAll('button')) button.disabled = true;
+          message.hidden = false;
+          message.classList.remove('fdqr-access-error');
+          message.textContent = 'Criando um link seguro de pagamento…';
+          try {
+            const checkout = await requestJson('/api/account/checkout', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ plan_type: plan }),
+            });
+            const url = new URL(checkout.checkout_url);
+            if (
+              url.protocol !== 'https:' ||
+              !(url.hostname === 'infinitepay.io' || url.hostname.endsWith('.infinitepay.io')) ||
+              url.username ||
+              url.password
+            ) {
+              throw new Error('O provedor retornou um link de checkout inválido.');
+            }
+            const link = document.createElement('a');
+            link.href = url.toString();
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.click();
+            message.textContent =
+              'Após pagar, escolha Continuar na InfinitePay e verifique o pagamento no site ou aqui.';
+          } catch (error) {
+            message.textContent = error.message;
+            message.classList.add('fdqr-access-error');
+          } finally {
+            for (const button of row.querySelectorAll('button')) button.disabled = false;
+          }
+        });
+        row.appendChild(purchase);
+      }
+      const refresh = document.createElement('button');
+      refresh.className = 'fdqr-act';
+      refresh.type = 'button';
+      refresh.textContent = 'Atualizar licença / Já paguei';
+      refresh.addEventListener('click', async () => {
+        refresh.disabled = true;
+        message.hidden = false;
+        message.classList.remove('fdqr-access-error');
+        message.textContent = 'Verificando o pagamento…';
+        try {
+          const nextStatus = await requestJson('/api/account/payment/reconcile', {
+            method: 'POST',
+          });
+          setAccountStatus(nextStatus);
+          if (nextStatus.entitlement?.allowed && nextStatus.entitlement.kind === 'license') {
+            close();
+          } else {
+            showAccess(nextStatus, 'Pagamento ainda não confirmado. Tente novamente.');
+          }
+        } catch (error) {
+          message.textContent = error.message;
+          message.classList.add('fdqr-access-error');
+          refresh.disabled = false;
+        }
+      });
+      row.appendChild(refresh);
       accountPanel.appendChild(row);
     }
 

@@ -520,6 +520,66 @@ test('trial permits at most 24 hours offline and never beyond trial expiry', asy
   assert.equal((await createEntitlementService(options).getEntitlement()).code, 'TRIAL_EXPIRED');
 });
 
+test('a confirmed license replaces an expired trial in memory and secure storage', async () => {
+  let now = Date.parse('2026-12-01T12:00:00.000Z');
+  let offline = false;
+  let userId = 'trial-user';
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  let entitlement = validEntitlement({
+    kind: 'trial',
+    server_time: new Date(now).toISOString(),
+    expires_at: new Date(now + 1000).toISOString(),
+    offline_grace_until: new Date(now + DAY_IN_MILLISECONDS).toISOString(),
+  });
+  const options = {
+    storage,
+    wallNow: () => now,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getSession: async () => ({ access_token: 'token', user: { id: userId } }),
+    validateLicense: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'FunctionsFetchError' });
+      return entitlement;
+    },
+  };
+  const service = createEntitlementService(options);
+  assert.equal((await service.getEntitlement()).allowed, true);
+  now += 2000;
+  offline = true;
+  assert.equal((await service.getEntitlement()).code, 'TRIAL_EXPIRED');
+  assert.equal(JSON.parse([...saved.values()][0]).licenseStatus, 'expired');
+
+  offline = false;
+  userId = 'paid-user';
+  entitlement = validEntitlement({
+    kind: 'license',
+    plan_code: 'solo_30',
+    server_time: new Date(now).toISOString(),
+    expires_at: null,
+    offline_grace_until: new Date(now + DAY_IN_MILLISECONDS).toISOString(),
+  });
+  assert.equal((await service.getEntitlement()).allowed, true);
+  assert.equal((await service.getCachedEntitlement()).kind, 'license');
+  const snapshot = JSON.parse([...saved.values()][0]);
+  assert.equal(snapshot.userId, 'paid-user');
+  assert.equal(snapshot.licenseStatus, 'solo');
+  assert.equal(snapshot.trialExpiresAt, null);
+  assert.equal(snapshot.entitlement.kind, 'license');
+  assert.equal(snapshot.entitlement.code, undefined);
+  const restarted = createEntitlementService({
+    ...options,
+    getSession: async () => {
+      throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+    },
+  });
+  assert.equal((await restarted.getEntitlement()).kind, 'license');
+});
+
 test('offline clock rollback beyond one minute invalidates the persisted cache', async () => {
   let now = Date.parse('2026-11-26T12:00:00.000Z');
   let offline = false;

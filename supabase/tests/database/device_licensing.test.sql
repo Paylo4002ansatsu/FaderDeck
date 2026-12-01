@@ -1,5 +1,5 @@
 BEGIN;
-SELECT extensions.plan(41);
+SELECT extensions.plan(44);
 
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
@@ -10,7 +10,8 @@ INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid'),
   ('00000000-0000-4000-8000-000000000207', 'five-days@example.invalid'),
   ('00000000-0000-4000-8000-000000000208', 'shared-machine@example.invalid'),
-  ('00000000-0000-4000-8000-000000000209', 'email-history@example.invalid');
+  ('00000000-0000-4000-8000-000000000209', 'email-history@example.invalid'),
+  ('00000000-0000-4000-8000-000000000210', 'new-trial@example.invalid');
 INSERT INTO public.customers (id, auth_user_id, email) VALUES
   ('10000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
   ('10000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000202', 'multi@example.invalid'),
@@ -20,7 +21,8 @@ INSERT INTO public.customers (id, auth_user_id, email) VALUES
   ('10000000-0000-4000-8000-000000000206', '00000000-0000-4000-8000-000000000206', 'second-trial@example.invalid'),
   ('10000000-0000-4000-8000-000000000207', '00000000-0000-4000-8000-000000000207', 'five-days@example.invalid'),
   ('10000000-0000-4000-8000-000000000208', '00000000-0000-4000-8000-000000000208', 'shared-machine@example.invalid'),
-  ('10000000-0000-4000-8000-000000000209', '00000000-0000-4000-8000-000000000209', 'email-history@example.invalid');
+  ('10000000-0000-4000-8000-000000000209', '00000000-0000-4000-8000-000000000209', 'email-history@example.invalid'),
+  ('10000000-0000-4000-8000-000000000210', '00000000-0000-4000-8000-000000000210', 'new-trial@example.invalid');
 INSERT INTO public.licenses (customer_id, product_code, status, plan_code, max_devices) VALUES
   ('10000000-0000-4000-8000-000000000201', 'solo', 'active', 'solo_30', 1),
   ('10000000-0000-4000-8000-000000000202', 'multi', 'active', 'multi_50', 2),
@@ -78,6 +80,17 @@ SELECT extensions.is(
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000205', repeat('6', 64), 'Legacy')->>'code',
   'DEVICE_LIMIT_REACHED', 'Removed legacy device is not silently restored');
+
+SELECT extensions.is(
+  public.validate_device_entitlement('10000000-0000-4000-8000-000000000210', repeat('e', 64), 'New')->>'allowed',
+  'true', 'A new account and device start a trial on first validation');
+SELECT extensions.is(
+  (SELECT ends_at - starts_at FROM public.trials WHERE customer_id = '10000000-0000-4000-8000-000000000210'),
+  interval '7 days', 'New account trial lasts exactly seven days');
+SELECT extensions.is(
+  (SELECT trial_expires_at FROM public.device_trials WHERE machine_id = repeat('e', 64)),
+  (SELECT ends_at FROM public.trials WHERE customer_id = '10000000-0000-4000-8000-000000000210'),
+  'New device uses the same server-calculated UTC expiry as the account');
 
 INSERT INTO public.device_trials (machine_id, trial_started_at, trial_expires_at)
 VALUES (repeat('f', 64), now() - interval '8 days', now() - interval '1 day');
