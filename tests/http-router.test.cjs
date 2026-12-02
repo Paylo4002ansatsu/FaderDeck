@@ -232,6 +232,37 @@ test('removes a device for the authenticated account and refreshes the status', 
   assert.equal(response.body.entitlement.allowed, true);
 });
 
+test('requires explicit confirmation and forwards a device transfer', async (t) => {
+  const calls = [];
+  const machineId = 'a'.repeat(64);
+  const fixture = await createFixture({
+    entitlementService: {
+      transferDevice: async (oldId) => {
+        calls.push(oldId);
+        return { allowed: true };
+      },
+      getEntitlement: async () => ({ allowed: true, kind: 'license' }),
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'user' } }),
+      invokeEdgeFunction: async () => ({ trial: null }),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const rejected = await request(fixture, '/api/account/devices/transfer', { machineId }, 'POST');
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(calls, []);
+  const accepted = await request(
+    fixture,
+    '/api/account/devices/transfer',
+    { machineId, confirmTransfer: true },
+    'POST',
+  );
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(calls, [machineId]);
+});
+
 test('checkout route requires an authenticated Supabase session', async (t) => {
   const fixture = await createFixture({
     supabaseClient: {
@@ -599,7 +630,14 @@ test('exposes device limit details and blocks MIDI while the Individual plan is 
     message: 'Limite de dispositivos atingido.',
     plan_code: 'solo_30',
     max_devices: 1,
-    devices: [{ machineId, name: 'Computador', last_seen_at: null }],
+    devices: [
+      {
+        machineId,
+        name: 'Computador',
+        last_seen_at: null,
+        transfer_available_at: '2027-03-01T00:00:00Z',
+      },
+    ],
   };
   const fixture = await createFixture({
     entitlementService: { getEntitlement: async () => entitlement },

@@ -81,6 +81,10 @@ function normalizeEntitlement(value) {
     ...(Number.isInteger(value.max_devices) ? { max_devices: value.max_devices } : {}),
     ...(typeof value.code === 'string' ? { code: value.code } : {}),
     ...(typeof value.message === 'string' ? { message: value.message } : {}),
+    ...(typeof value.transfer_available_at === 'string' &&
+    Number.isFinite(Date.parse(value.transfer_available_at))
+      ? { transfer_available_at: value.transfer_available_at }
+      : {}),
     ...(Array.isArray(value.devices)
       ? {
           devices: value.devices.filter(
@@ -367,7 +371,11 @@ function createEntitlementService({
     };
   }
 
-  async function validateEntitlement({ reactivate = false, onlineOnly = false } = {}) {
+  async function validateEntitlement({
+    reactivate = false,
+    onlineOnly = false,
+    replaceMachineId = null,
+  } = {}) {
     const sequence = ++validationSequence;
     let session;
     try {
@@ -442,6 +450,9 @@ function createEntitlementService({
         ...getDeviceDetails(),
         offline_grace_hours: 360,
         ...(reactivate ? { reactivate: true } : {}),
+        ...(replaceMachineId
+          ? { replace_machine_id: replaceMachineId, confirm_transfer: true }
+          : {}),
       });
     } catch (error) {
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
@@ -548,6 +559,8 @@ function createEntitlementService({
     getEntitlement,
     startTrial: () => startTrial(getDeviceDetails()),
     reactivateDevice: () => getEntitlement({ reactivate: true }),
+    transferDevice: (replaceMachineId) =>
+      getEntitlement({ reactivate: true, onlineOnly: true, replaceMachineId }),
   };
 }
 

@@ -1,5 +1,5 @@
 BEGIN;
-SELECT extensions.plan(44);
+SELECT extensions.plan(54);
 
 INSERT INTO auth.users (id, email) VALUES
   ('00000000-0000-4000-8000-000000000201', 'solo@example.invalid'),
@@ -49,22 +49,31 @@ SELECT extensions.is(
   'DEVICE_LIMIT_REACHED', 'Multi blocks third computer');
 SELECT extensions.is(
   public.remove_license_device('10000000-0000-4000-8000-000000000201', repeat('a', 64)),
-  true, 'Owner removes device');
+  false, 'Legacy removal cannot free a Solo slot');
 SELECT extensions.is(
-  public.validate_device_entitlement('10000000-0000-4000-8000-000000000201', repeat('b', 64), 'Second')->>'allowed',
-  'true', 'Individual activates replacement after removal');
+  public.transfer_license_device('10000000-0000-4000-8000-000000000201', repeat('a', 64), repeat('b', 64), 'Second')->>'allowed',
+  'true', 'First Solo transfer activates the replacement');
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000201', repeat('a', 64), 'First', true)->>'code',
   'DEVICE_LIMIT_REACHED', 'Explicit reactivation cannot bypass the plan limit');
 SELECT extensions.is(
-  public.remove_license_device('10000000-0000-4000-8000-000000000201', repeat('b', 64)),
-  true, 'Replacement can be removed');
+  public.transfer_license_device('10000000-0000-4000-8000-000000000201', repeat('b', 64), repeat('a', 64), 'First')->>'allowed',
+  'false', 'A second Solo transfer is blocked during cooldown');
 SELECT extensions.is(
-  public.validate_device_entitlement('10000000-0000-4000-8000-000000000201', repeat('b', 64), 'Second')->>'code',
-  'DEVICE_REACTIVATION_REQUIRED', 'Removed computer remains revoked when a slot is free');
+  (SELECT revoked_at IS NOT NULL FROM public.devices d JOIN public.licenses l ON l.id = d.license_id
+    WHERE l.customer_id = '10000000-0000-4000-8000-000000000201' AND d.device_hash = repeat('a', 64)),
+  true, 'Previous Solo device is revoked');
 SELECT extensions.is(
-  public.validate_device_entitlement('10000000-0000-4000-8000-000000000201', repeat('b', 64), 'Second', true)->>'allowed',
-  'true', 'Removed computer can be explicitly reactivated');
+  (public.validate_device_entitlement('10000000-0000-4000-8000-000000000201', repeat('a', 64), 'First')->>'transfer_available_at')::timestamptz,
+  now() + interval '90 days', 'Solo cooldown reports the next transfer date');
+UPDATE public.licenses SET device_transferred_at = now() - interval '90 days'
+  WHERE customer_id = '10000000-0000-4000-8000-000000000201';
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000201', repeat('b', 64), repeat('a', 64), 'First')->>'allowed',
+  'true', 'Solo transfer is permitted after 90 days');
+SELECT extensions.is(
+  (SELECT count(*) FROM public.license_devices WHERE user_id = '00000000-0000-4000-8000-000000000201'),
+  1::bigint, 'Solo retains exactly one active device');
 SELECT extensions.is(
   public.remove_license_device('10000000-0000-4000-8000-000000000201', repeat('c', 64)),
   false, 'Cannot remove another customer device');
@@ -73,13 +82,43 @@ SELECT extensions.is(
   'DEVICE_LIMIT_REACHED', 'Legacy device registration is honored');
 SELECT extensions.is(
   public.remove_license_device('10000000-0000-4000-8000-000000000205', repeat('6', 64)),
-  true, 'Legacy device can be removed');
+  false, 'Legacy device cannot be freely removed');
 SELECT extensions.is(
-  public.validate_device_entitlement('10000000-0000-4000-8000-000000000205', repeat('5', 64), 'New')->>'allowed',
-  'true', 'Replacement can activate after legacy removal');
+  public.transfer_license_device('10000000-0000-4000-8000-000000000205', repeat('6', 64), repeat('5', 64), 'New')->>'allowed',
+  'true', 'Legacy device can be transferred');
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000205', repeat('6', 64), 'Legacy')->>'code',
   'DEVICE_LIMIT_REACHED', 'Removed legacy device is not silently restored');
+
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('d', 64), repeat('e', 64), 'Third')->>'allowed',
+  'true', 'Multi can replace an occupied slot');
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('e', 64), repeat('d', 64), 'Second')->>'allowed',
+  'false', 'Multi slot cannot be replaced again during cooldown');
+SELECT extensions.is(
+  (SELECT count(*) FROM public.license_devices WHERE user_id = '00000000-0000-4000-8000-000000000202'),
+  2::bigint, 'Multi retains exactly two active devices');
+SELECT extensions.is(
+  (SELECT revoked_at IS NOT NULL FROM public.devices d JOIN public.licenses l ON l.id = d.license_id
+    WHERE l.customer_id = '10000000-0000-4000-8000-000000000202' AND d.device_hash = repeat('d', 64)),
+  true, 'Multi replacement revokes the old machine');
+UPDATE public.license_devices SET transferred_at = now() - interval '30 days'
+  WHERE user_id = '00000000-0000-4000-8000-000000000202' AND machine_id = repeat('e', 64);
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('e', 64), repeat('d', 64), 'Second')->>'allowed',
+  'true', 'Multi slot may be replaced after 30 days');
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('c', 64), repeat('e', 64), 'Third')->>'allowed',
+  'true', 'Other Multi slot has an independent cooldown');
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('e', 64), repeat('c', 64), 'First')->>'allowed',
+  'false', 'Replacement retains its slot cooldown');
+UPDATE public.license_devices SET transferred_at = now() - interval '30 days'
+  WHERE user_id = '00000000-0000-4000-8000-000000000202' AND machine_id = repeat('e', 64);
+SELECT extensions.is(
+  public.transfer_license_device('10000000-0000-4000-8000-000000000202', repeat('e', 64), repeat('c', 64), 'First')->>'allowed',
+  'true', 'Other Multi slot returns after its cooldown');
 
 SELECT extensions.is(
   public.validate_device_entitlement('10000000-0000-4000-8000-000000000210', repeat('e', 64), 'New')->>'allowed',

@@ -286,7 +286,8 @@
     identityTitle.append('Seu controlador,', document.createElement('br'), 'no seu bolso.');
     const identityDescription = document.createElement('p');
     identityDescription.className = 'fdqr-identity-description';
-    identityDescription.textContent = 'Faça o cadastro e ganhe 7 dias grátis. Aproveite!';
+    identityDescription.textContent =
+      'Controle sua DAW e seus timbres direto do celular ou tablet na rede local.';
     const identityContent = document.createElement('div');
     identityContent.append(brand, kicker, identityTitle, identityDescription);
     const securityPill = document.createElement('div');
@@ -370,41 +371,60 @@
       accountPanel.appendChild(reactivate);
     }
 
+    let deviceActions = null;
     if (authenticated && status?.entitlement?.code === 'DEVICE_LIMIT_REACHED') {
       const devices = document.createElement('div');
+      const solo = status.entitlement.plan_code === 'solo_30';
       for (const device of status.entitlement.devices || []) {
         const row = document.createElement('div');
         const name = document.createElement('span');
         name.textContent = device.name || 'Computador';
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.textContent = 'Remover dispositivo';
-        remove.addEventListener('click', async () => {
-          remove.disabled = true;
-          try {
-            const nextStatus = await requestJson('/api/account/devices/remove', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ machineId: device.machineId }),
-            });
-            setAccountStatus(nextStatus);
-            showAccess(nextStatus);
-          } catch (error) {
-            message.textContent = error.message;
-            message.hidden = false;
-            remove.disabled = false;
-          }
-        });
-        row.append(name, remove);
+        row.appendChild(name);
+        const available = device.transfer_available_at;
+        const blocked =
+          available && Date.parse(available) > Date.parse(status.entitlement.server_time);
+        if (blocked) {
+          const notice = document.createElement('p');
+          const date = new Intl.DateTimeFormat('pt-BR', {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          }).format(new Date(available));
+          notice.textContent = solo
+            ? `Transferência de dispositivo já utilizada. Próxima troca disponível em ${date} ou faça upgrade para o Plano Multi.`
+            : `Próxima troca deste dispositivo disponível em ${date}.`;
+          row.appendChild(notice);
+        } else {
+          const transfer = document.createElement('button');
+          transfer.type = 'button';
+          transfer.className = 'fdqr-reset-link';
+          transfer.textContent = solo
+            ? 'Trocar computador principal (disponível 1x a cada 90 dias)'
+            : 'Substituir este computador (1x a cada 30 dias)';
+          transfer.addEventListener('click', async () => {
+            const warning = solo
+              ? 'O computador anterior será desativado e não poderá ser reativado antes de 90 dias. O acesso offline pode continuar até a próxima validação. Confirmar a troca?'
+              : 'O computador selecionado será desativado. Este slot só poderá ser trocado novamente após 30 dias. O acesso offline pode continuar até a próxima validação. Confirmar?';
+            if (!window.confirm(warning)) return;
+            transfer.disabled = true;
+            try {
+              const nextStatus = await requestJson('/api/account/devices/transfer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ machineId: device.machineId, confirmTransfer: true }),
+              });
+              setAccountStatus(nextStatus);
+              showAccess(nextStatus);
+            } catch (error) {
+              message.textContent = error.message;
+              message.hidden = false;
+              transfer.disabled = false;
+            }
+          });
+          row.appendChild(transfer);
+        }
         devices.appendChild(row);
       }
-      const upgrade = document.createElement('a');
-      upgrade.href = 'https://faderdeck.com.br';
-      upgrade.target = '_blank';
-      upgrade.rel = 'noopener noreferrer';
-      upgrade.textContent = 'Fazer upgrade (R$ 50)';
-      devices.appendChild(upgrade);
-      accountPanel.appendChild(devices);
+      deviceActions = devices;
     }
 
     if (!status?.session?.authenticated) {
@@ -912,8 +932,18 @@
       row.className = 'fdqr-btnrow';
       for (const [plan, label] of [
         ['solo', 'Assinar Plano Solo (R$ 30)'],
-        ['multi', 'Assinar Plano Multi (R$ 50)'],
+        [
+          'multi',
+          status.entitlement?.plan_code === 'solo_30'
+            ? 'Fazer upgrade para Plano Multi (R$ 50)'
+            : 'Assinar Plano Multi (R$ 50)',
+        ],
       ]) {
+        if (
+          status.entitlement?.kind === 'license' &&
+          (plan === 'solo' || status.entitlement.plan_code === 'multi_50')
+        )
+          continue;
         const purchase = document.createElement('button');
         purchase.className = 'fdqr-act';
         purchase.type = 'button';
@@ -961,7 +991,10 @@
       const refresh = document.createElement('button');
       refresh.className = 'fdqr-reset-link';
       refresh.type = 'button';
-      refresh.textContent = 'Já assinei / Atualizar licença';
+      refresh.textContent =
+        status.entitlement?.plan_code === 'solo_30'
+          ? 'Já fiz upgrade / Atualizar licença'
+          : 'Já assinei / Atualizar licença';
       refresh.addEventListener('click', async () => {
         refresh.disabled = true;
         message.hidden = false;
@@ -972,7 +1005,12 @@
             method: 'POST',
           });
           setAccountStatus(nextStatus);
-          if (nextStatus.entitlement?.allowed && nextStatus.entitlement.kind === 'license') {
+          if (
+            status.entitlement?.plan_code === 'solo_30' &&
+            nextStatus.entitlement?.plan_code === 'solo_30'
+          ) {
+            showAccess(nextStatus, 'Upgrade ainda não confirmado. Aguarde e atualize novamente.');
+          } else if (nextStatus.entitlement?.allowed && nextStatus.entitlement.kind === 'license') {
             close();
           } else {
             showAccess(
@@ -990,6 +1028,8 @@
       });
       accountPanel.appendChild(refresh);
     }
+
+    if (deviceActions) accountPanel.appendChild(deviceActions);
 
     if (status?.session?.authenticated) {
       const switchAccount = document.createElement('button');

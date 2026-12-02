@@ -5,7 +5,9 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 
-test('desktop device limit allows removal and activates the new computer', async ({ page }) => {
+test('desktop Solo transfer requires confirmation and activates the new computer', async ({
+  page,
+}) => {
   const machineId = 'a'.repeat(64);
   let removed = false;
   const status = () => ({
@@ -25,8 +27,8 @@ test('desktop device limit allows removal and activates the new computer', async
   });
   await page.route('**/api/**', async (route) => {
     const request = route.request();
-    if (new URL(request.url()).pathname === '/api/account/devices/remove') {
-      expect(request.postDataJSON()).toEqual({ machineId });
+    if (new URL(request.url()).pathname === '/api/account/devices/transfer') {
+      expect(request.postDataJSON()).toEqual({ machineId, confirmTransfer: true });
       removed = true;
     }
     return route.fulfill({ json: status() });
@@ -36,16 +38,58 @@ test('desktop device limit allows removal and activates the new computer', async
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
   await expect(page.getByText('Computador anterior')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Fazer upgrade (R$ 50)' })).toHaveAttribute(
-    'href',
-    'https://faderdeck.com.br',
-  );
-  await page.getByRole('button', { name: 'Remover dispositivo' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Fazer upgrade para Plano Multi (R$ 50)' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' })).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page
+    .getByRole('button', { name: 'Trocar computador principal (disponível 1x a cada 90 dias)' })
+    .click();
+  expect(removed).toBe(false);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page
+    .getByRole('button', { name: 'Trocar computador principal (disponível 1x a cada 90 dias)' })
+    .click();
   await expect(page.getByText('Sua licença está ativa.')).toBeVisible();
   await expect(page.getByText('Plano Individual — R$ 30 (1 dispositivo)')).toBeVisible();
 });
 
-test('administration allows removing a device at the plan limit', async ({ page }) => {
+test('desktop Solo cooldown hides transfer and shows the next date', async ({ page }) => {
+  await page.route('**/api/**', (route) =>
+    route.fulfill({
+      json: {
+        session: { authenticated: true, email: 'a***@e***.com' },
+        supabase_configured: true,
+        entitlement: {
+          allowed: false,
+          kind: 'license',
+          plan_code: 'solo_30',
+          code: 'DEVICE_LIMIT_REACHED',
+          server_time: '2026-12-01T12:00:00Z',
+          devices: [
+            {
+              machineId: 'a'.repeat(64),
+              name: 'Computador anterior',
+              transfer_available_at: '2027-03-01T12:00:00Z',
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><head></head><body></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await expect(page.getByText(/Transferência de dispositivo já utilizada/)).toContainText('2027');
+  await expect(page.getByRole('button', { name: /Trocar computador principal/ })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Já fiz upgrade / Atualizar licença' }),
+  ).toBeVisible();
+});
+
+test('administration requires confirmation before transferring a Solo device', async ({ page }) => {
   const machineId = 'b'.repeat(64);
   let removed = false;
   await page.route('**/api/**', async (route) => {
@@ -57,8 +101,8 @@ test('administration allows removing a device at the plan limit', async ({ page 
     if (pathname === '/api/ports') {
       return route.fulfill({ json: { outputs: [], inputs: [], outputIndex: -1, inputIndex: -1 } });
     }
-    if (pathname === '/api/account/devices/remove') {
-      expect(request.postDataJSON()).toEqual({ machineId });
+    if (pathname === '/api/account/devices/transfer') {
+      expect(request.postDataJSON()).toEqual({ machineId, confirmTransfer: true });
       removed = true;
     }
     return route.fulfill({
@@ -85,7 +129,11 @@ test('administration allows removing a device at the plan limit', async ({ page 
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
   await expect(page.getByText('Computador anterior')).toBeVisible();
-  await page.getByRole('button', { name: 'Remover dispositivo' }).click();
+  await expect(page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' })).toBeHidden();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page
+    .getByRole('button', { name: 'Trocar computador principal (disponível 1x a cada 90 dias)' })
+    .click();
   await expect(page.getByText('Sua licença está ativa.')).toBeVisible();
   await expect(page.getByText('Plano Individual — R$ 30 (1 dispositivo)')).toBeVisible();
 });

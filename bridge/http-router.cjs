@@ -141,6 +141,9 @@ function safeEntitlement(entitlement) {
             machineId: device.machineId,
             name: device.name,
             last_seen_at: device.last_seen_at,
+            ...(typeof device.transfer_available_at === 'string'
+              ? { transfer_available_at: device.transfer_available_at }
+              : {}),
           })),
         }
       : {}),
@@ -403,6 +406,7 @@ function createHttpHandler({
         pathname === '/api/account/reset-password/confirm' ||
         pathname === '/api/account/devices/remove' ||
         pathname === '/api/account/devices/activate' ||
+        pathname === '/api/account/devices/transfer' ||
         pathname === '/api/account/checkout' ||
         pathname === '/api/account/payment/reconcile' ||
         pathname === '/api/account/trial/start' ||
@@ -453,7 +457,42 @@ function createHttpHandler({
               error: 'Entre na sua conta antes de reativar este dispositivo.',
             });
           }
+
           await activeEntitlementService.reactivateDevice();
+          return sendJson(response, 200, await getAccountStatus());
+        }
+
+        if (pathname === '/api/account/devices/transfer') {
+          const session = await supabaseClient.getCurrentSession();
+          if (!session) {
+            return sendJson(response, 401, {
+              code: 'AUTHENTICATION_REQUIRED',
+              error: 'Entre na sua conta antes de transferir um dispositivo.',
+            });
+          }
+          const body = await readBody(request);
+          if (
+            !body ||
+            typeof body.machineId !== 'string' ||
+            !/^[0-9a-f]{64}$/.test(body.machineId) ||
+            body.confirmTransfer !== true
+          ) {
+            return sendJson(response, 400, { error: 'Confirme a transferência do dispositivo.' });
+          }
+          const entitlement = await activeEntitlementService.transferDevice(body.machineId);
+          if (!entitlement.allowed) {
+            return sendJson(response, 409, {
+              error: entitlement.message || 'Não foi possível transferir o dispositivo.',
+            });
+          }
+          if (
+            activateOperationalBridge &&
+            !(await activateOperationalBridge({ onlineOnly: true }))
+          ) {
+            return sendJson(response, 503, {
+              error: 'Dispositivo transferido, mas não foi possível iniciar a ponte MIDI.',
+            });
+          }
           return sendJson(response, 200, await getAccountStatus());
         }
 

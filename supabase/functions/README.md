@@ -28,9 +28,15 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
   reiniciar. Clientes antigos continuam recebendo as janelas anteriores de 24
   ou 72 horas. Publique a Edge Function atualizada antes do novo desktop; uma
   função antiga pode limitar o novo cliente a 24 horas.
-- `device-remove` (POST): revoga o dispositivo informado apenas nas licenças
-  pertencentes ao usuário autenticado. Um dispositivo removido só volta a ser
-  ativado mediante solicitação explícita, respeitando o limite do plano.
+- `device-remove` (POST): mantida para clientes antigos, mas não libera mais
+  vagas. A substituição é atômica em `license-validate`, com `replace_machine_id`
+  e `confirm_transfer: true`, sempre para o computador da requisição. O Solo
+  permite uma troca a cada 90 dias; no Multi cada slot pode ser trocado a cada
+  30 dias. A primeira troca de cada slot está disponível imediatamente. O banco
+  serializa as operações por cliente e informa `transfer_available_at` por slot.
+  Cooldowns começam a ser registrados após esta migration: o histórico anterior
+  não permite reconstruir com segurança todas as transferências. Um Solo sem
+  dispositivo ativo, mas com histórico de remoção, recupera seu último vínculo.
 - `create-checkout` (POST): exige JWT válido, e-mail confirmado e `x-app-version` dentro da versão
   mínima suportada. Aceita somente `solo` ou `multi`, grava um pedido pendente e
   cria um link de pagamento único, válido por uma hora, com valores fixos em centavos e Pix
@@ -55,8 +61,11 @@ Configure `INFINITEPAY_API_KEY` e `INFINITEPAY_HANDLE` via
 `supabase secrets set`; mantenha-os fora do Git, do bundle web e do aplicativo
 desktop. Os testes automatizados substituem `fetch` e não criam links reais.
 
-O desktop revalida o acesso a cada 30 segundos quando possível. Ao reconectar,
-uma revogação pode levar até a próxima revalidação para ser aplicada. A proteção
+O desktop revalida o acesso a cada 30 segundos quando possível. A transferência
+revoga o vínculo no servidor imediatamente, mas um computador desconectado pode
+continuar usando o acesso offline previamente concedido por até 15 dias (ou até
+a expiração da licença); ao reconectar, a revogação depende da próxima
+revalidação. A proteção
 offline depende do relógio local após reiniciar; ela rejeita um relógio anterior
 à última validação, mas não impede toda manipulação de relógio ou do cliente.
 Em headless/CI, quando a criptografia não estiver disponível, a sessão e a janela

@@ -138,32 +138,45 @@ function renderAccountStatus(status) {
       const row = document.createElement('div');
       const name = document.createElement('span');
       name.textContent = device.name || 'Computador';
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.textContent = 'Remover dispositivo';
-      remove.addEventListener('click', async () => {
-        remove.disabled = true;
-        try {
-          const nextStatus = await requestJson('/api/account/devices/remove', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ machineId: device.machineId }),
-          });
-          renderAccountStatus(nextStatus);
-        } catch (error) {
-          gateMessage.textContent = error.message;
-          remove.disabled = false;
-        }
-      });
-      row.append(name, remove);
+      row.appendChild(name);
+      const solo = entitlement.plan_code === 'solo_30';
+      const available = device.transfer_available_at;
+      if (available && Date.parse(available) > Date.parse(entitlement.server_time)) {
+        const notice = document.createElement('p');
+        const date = formatAccountDate(available);
+        notice.textContent = solo
+          ? `Transferência de dispositivo já utilizada. Próxima troca disponível em ${date} ou faça upgrade para o Plano Multi.`
+          : `Próxima troca deste dispositivo disponível em ${date}.`;
+        row.appendChild(notice);
+      } else {
+        const transfer = document.createElement('button');
+        transfer.type = 'button';
+        transfer.className = 'account-link';
+        transfer.textContent = solo
+          ? 'Trocar computador principal (disponível 1x a cada 90 dias)'
+          : 'Substituir este computador (1x a cada 30 dias)';
+        transfer.addEventListener('click', async () => {
+          const warning = solo
+            ? 'O computador anterior será desativado e não poderá ser reativado antes de 90 dias. O acesso offline pode continuar até a próxima validação. Confirmar a troca?'
+            : 'O computador selecionado será desativado. Este slot só poderá ser trocado novamente após 30 dias. O acesso offline pode continuar até a próxima validação. Confirmar?';
+          if (!window.confirm(warning)) return;
+          transfer.disabled = true;
+          try {
+            const nextStatus = await requestJson('/api/account/devices/transfer', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ machineId: device.machineId, confirmTransfer: true }),
+            });
+            renderAccountStatus(nextStatus);
+          } catch (error) {
+            gateMessage.textContent = error.message;
+            transfer.disabled = false;
+          }
+        });
+        row.appendChild(transfer);
+      }
       deviceList.appendChild(row);
     }
-    const upgrade = document.createElement('a');
-    upgrade.href = 'https://faderdeck.com.br';
-    upgrade.target = '_blank';
-    upgrade.rel = 'noopener noreferrer';
-    upgrade.textContent = 'Fazer upgrade (R$ 50)';
-    deviceList.appendChild(upgrade);
   }
 
   accountEmailElement.hidden = !authenticated || !status.session.email;
@@ -174,7 +187,20 @@ function renderAccountStatus(status) {
   actions.hidden = !authenticated;
   trialButton.hidden = !authenticated || !trialAvailable;
   purchaseOptions.hidden = !authenticated;
+  const soloPurchase = document.querySelector('.account-buy-button[data-plan-type="solo"]');
+  const multiPurchase = document.querySelector('.account-buy-button[data-plan-type="multi"]');
+  const hasLicense = authenticated && entitlement.kind === 'license';
+  soloPurchase.hidden = hasLicense;
+  multiPurchase.hidden = hasLicense && entitlement.plan_code === 'multi_50';
+  multiPurchase.textContent =
+    hasLicense && entitlement.plan_code === 'solo_30'
+      ? 'Fazer upgrade para Plano Multi (R$ 50)'
+      : 'Assinar Plano Multi (R$ 50)';
   paymentRefresh.hidden = !authenticated;
+  paymentRefresh.textContent =
+    hasLicense && entitlement.plan_code === 'solo_30'
+      ? 'Já fiz upgrade / Atualizar licença'
+      : 'Já paguei / Atualizar status';
   logoutButton.hidden = !authenticated;
   licenseLink.hidden = !authenticated || allowed || trialAvailable;
 
@@ -642,6 +668,8 @@ document.querySelectorAll('.account-buy-button').forEach((button) => {
 
 document.querySelector('#account-payment-refresh').addEventListener('click', async () => {
   const button = document.querySelector('#account-payment-refresh');
+  const originalText = button.textContent;
+  const checkingUpgrade = originalText === 'Já fiz upgrade / Atualizar licença';
   button.disabled = true;
   button.textContent = 'Consultando…';
   accountMessageElement.textContent = 'Revalidando sua licença com o servidor…';
@@ -649,14 +677,16 @@ document.querySelector('#account-payment-refresh').addEventListener('click', asy
     const status = await requestJson('/api/account/payment/reconcile', { method: 'POST' });
     renderAccountStatus(status);
     accountMessageElement.textContent =
-      status.entitlement?.allowed && status.entitlement.kind === 'license'
-        ? 'Pagamento confirmado. Sua licença está ativa.'
-        : 'Ainda não há uma licença confirmada. Aguarde alguns segundos e atualize novamente.';
+      status.entitlement?.plan_code === 'solo_30' && checkingUpgrade
+        ? 'Upgrade ainda não confirmado. Aguarde e atualize novamente.'
+        : status.entitlement?.allowed && status.entitlement.kind === 'license'
+          ? 'Pagamento confirmado. Sua licença está ativa.'
+          : 'Ainda não há uma licença confirmada. Aguarde alguns segundos e atualize novamente.';
   } catch (error) {
     accountMessageElement.textContent = error.message;
   } finally {
     button.disabled = false;
-    button.textContent = 'Já paguei / Atualizar status';
+    if (button.textContent === 'Consultando…') button.textContent = originalText;
   }
 });
 

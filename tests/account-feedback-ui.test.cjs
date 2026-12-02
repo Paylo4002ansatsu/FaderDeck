@@ -62,7 +62,7 @@ test('access page presents split-screen login, signup, reset and authenticated s
   assert.match(html, /class="identity-panel"/);
   assert.match(html, /class="access-card"/);
   assert.match(html, /Seu controlador,<br class="identity-kicker" \/>no seu bolso\./);
-  assert.match(html, /Faça o cadastro e ganhe 7 dias grátis\. Aproveite!/);
+  assert.match(html, /Controle sua DAW e seus timbres direto do celular ou tablet na rede local\./);
   assert.match(html, /Manter conectado neste computador/);
   assert.match(html, /account-password-toggle/);
   assert.match(html, /id="account-password-confirm"[\s\S]*?autocomplete="new-password"/);

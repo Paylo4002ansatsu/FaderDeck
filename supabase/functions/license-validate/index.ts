@@ -25,14 +25,29 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (body.reactivate !== undefined && typeof body.reactivate !== 'boolean') {
       throw new HttpError(400, 'reactivate must be a boolean.');
     }
+    if (
+      body.replace_machine_id !== undefined &&
+      (typeof body.replace_machine_id !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(body.replace_machine_id) ||
+        body.confirm_transfer !== true)
+    ) {
+      throw new HttpError(400, 'A valid device and explicit transfer confirmation are required.');
+    }
 
     const customer = await ensureCustomer(supabase, user);
-    const { data, error } = await supabase.rpc('validate_device_entitlement', {
-      p_customer_id: customer.id,
-      p_machine_id: machineId,
-      p_device_label: label,
-      p_reactivate: body.reactivate === true,
-    });
+    const { data, error } = body.replace_machine_id
+      ? await supabase.rpc('transfer_license_device', {
+          p_customer_id: customer.id,
+          p_old_machine_id: body.replace_machine_id,
+          p_machine_id: machineId,
+          p_device_label: label,
+        })
+      : await supabase.rpc('validate_device_entitlement', {
+          p_customer_id: customer.id,
+          p_machine_id: machineId,
+          p_device_label: label,
+          p_reactivate: body.reactivate === true,
+        });
     if (error) throw error;
     if (data?.allowed === true) {
       if (body.offline_grace_hours === 360) {

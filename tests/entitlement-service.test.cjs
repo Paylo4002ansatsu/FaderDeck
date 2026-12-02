@@ -100,6 +100,29 @@ test('accepts a valid server entitlement and sends the local device hash', async
   assert.equal(requestBody.offline_grace_hours, 360);
 });
 
+test('transfer uses the current machine, explicit confirmation and no offline fallback', async () => {
+  const requests = [];
+  const service = createEntitlementService({
+    getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
+    validateLicense: async (body) => {
+      requests.push(body);
+      if (body.replace_machine_id) {
+        const error = new Error('offline');
+        error.code = 'ECONNREFUSED';
+        throw error;
+      }
+      return validEntitlement({ kind: 'license' });
+    },
+    getDeviceHash: () => 'b'.repeat(64),
+    getMachineName: () => 'New computer',
+  });
+  assert.equal((await service.getEntitlement()).allowed, true);
+  assert.equal((await service.transferDevice('a'.repeat(64))).allowed, false);
+  assert.equal(requests[1].device_hash, 'b'.repeat(64));
+  assert.equal(requests[1].replace_machine_id, 'a'.repeat(64));
+  assert.equal(requests[1].confirm_transfer, true);
+});
+
 test('allows offline use within the grace window and denies it after the window', async () => {
   let connected = true;
   let monotonicTime = 5000;
