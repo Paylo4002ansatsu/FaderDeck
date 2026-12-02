@@ -659,6 +659,23 @@ body {
   display: grid;
   gap: 18px;
 }
+.account-signup-legal {
+  margin: 0;
+  color: #aab2bb;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.account-signup-legal a {
+  color: #6ee7b7;
+}
+.account-confirmation-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 16px;
+}
+.account-confirmation-actions[hidden] {
+  display: none;
+}
 .account-field {
   display: grid;
   min-width: 0;

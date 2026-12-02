@@ -7,8 +7,9 @@ const accountMessageElement = document.querySelector('#account-message');
 const accountFeedbackBannerElement = document.querySelector('#account-feedback-banner');
 const accountTitleElement = document.querySelector('#account-title');
 const accountDescriptionElement = document.querySelector('#account-description');
-const ACCOUNT_EMAIL_SENT_MESSAGE =
-  'Enviamos um link de confirmação para o seu e-mail. Verifique sua caixa de entrada e spam.';
+function accountEmailSentMessage(email) {
+  return `Enviamos um link de confirmação para ${email}. O link é válido por 24 horas — se você pediu mais de um e-mail, clique sempre no mais recente.`;
+}
 const ACCOUNT_RESET_RATE_LIMIT_MESSAGE =
   'Aguarde 60 segundos antes de solicitar um novo código de recuperação.';
 const ACCOUNT_RESET_SEND_ERROR_MESSAGE =
@@ -16,6 +17,7 @@ const ACCOUNT_RESET_SEND_ERROR_MESSAGE =
 let token = '';
 let mobileUrl = '';
 let accountMode = 'login';
+let confirmationEmail = '';
 let resetFlowState = {
   step: null,
   email: null,
@@ -39,7 +41,11 @@ function translateAccountError(message, mode) {
 async function requestJson(url, options) {
   const response = await window.faderDeckApiFetch(url, { cache: 'no-store', ...options });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(data.error || `Falha HTTP ${response.status}`);
+    error.code = data.code;
+    throw error;
+  }
   return data;
 }
 
@@ -289,11 +295,13 @@ function setAccountMode(mode, { clearFeedback = false } = {}) {
 
   document.querySelector('#account-password-wrap').hidden = isReset;
   document.querySelector('#account-login-password').required = !isReset;
+  document.querySelector('#account-login-password').minLength = isSignup ? 8 : 0;
   document.querySelector('#account-login-password').autocomplete = isLogin
     ? 'current-password'
     : 'new-password';
   document.querySelector('#account-password-confirm-wrap').hidden = !isSignup;
   document.querySelector('#account-password-confirm').required = isSignup;
+  document.querySelector('#account-signup-legal').hidden = !isSignup;
   document.querySelector('#account-remember-wrap').hidden = !isLogin;
   document.querySelector('#account-login-footer').hidden = !isLogin;
   document.querySelector('#account-signup-footer').hidden = !isSignup;
@@ -376,6 +384,7 @@ async function loadAccountStatus() {
 document.querySelector('#account-login').addEventListener('submit', async (event) => {
   event.preventDefault();
   clearAccountFeedbackBanner();
+  document.querySelector('#account-confirmation-actions').hidden = true;
   const email = document.querySelector('#account-login-email').value.trim();
   const passwordInput = document.querySelector('#account-login-password');
   const confirmPasswordInput = document.querySelector('#account-password-confirm');
@@ -519,14 +528,36 @@ document.querySelector('#account-login').addEventListener('submit', async (event
     if (status.confirmation_required) {
       setAccountMode('login');
       accountMessageElement.textContent = '';
-      showAccountFeedbackBanner(ACCOUNT_EMAIL_SENT_MESSAGE);
+      confirmationEmail = email;
+      document.querySelector('#account-confirmation-actions').hidden = false;
+      showAccountFeedbackBanner(accountEmailSentMessage(email));
     } else {
       accountMessageElement.textContent =
         status.message || (isSignup ? 'Conta criada.' : 'Sessão atualizada.');
     }
   } catch (error) {
     accountMessageElement.textContent = '';
-    showAccountFeedbackBanner(translateAccountError(error.message, accountMode), 'error');
+    if (isSignup && error.code === 'USER_ALREADY_EXISTS') {
+      setAccountMode('login');
+      document.querySelector('#account-login-password').focus();
+    }
+    showAccountFeedbackBanner(
+      isSignup && error instanceof TypeError
+        ? 'Sem conexão com a internet para criar sua conta. Verifique sua rede e tente novamente.'
+        : translateAccountError(error.message, accountMode),
+      'error',
+    );
+    if (!isSignup && error.code === 'EMAIL_NOT_CONFIRMED') {
+      confirmationEmail = email;
+      const resendButton = document.createElement('button');
+      resendButton.type = 'button';
+      resendButton.className = 'account-link';
+      resendButton.textContent = 'Reenviar e-mail de confirmação';
+      resendButton.addEventListener('click', () =>
+        document.querySelector('#account-resend-confirmation').click(),
+      );
+      accountFeedbackBannerElement.append(' ', resendButton);
+    }
   } finally {
     submitButton.disabled = document.querySelector('#account-login').hidden;
     submitButton.textContent =
@@ -539,11 +570,70 @@ document.querySelector('#account-login').addEventListener('submit', async (event
 });
 
 document.querySelector('#account-mode-login').addEventListener('click', () => {
+  document.querySelector('#account-confirmation-actions').hidden = true;
   setAccountMode('login', { clearFeedback: true });
 });
 
 document.querySelector('#account-mode-signup').addEventListener('click', () => {
+  document.querySelector('#account-confirmation-actions').hidden = true;
   setAccountMode('signup', { clearFeedback: true });
+});
+
+function updateSignupValidation() {
+  if (accountMode !== 'signup') return;
+  const password = document.querySelector('#account-login-password').value;
+  const confirmation = document.querySelector('#account-password-confirm');
+  const mismatch = confirmation.value && confirmation.value !== password;
+  confirmation.setCustomValidity(mismatch ? 'As senhas não coincidem.' : '');
+  const message =
+    password && password.length < 8
+      ? 'A senha precisa ter pelo menos 8 caracteres.'
+      : mismatch
+        ? 'As senhas não coincidem.'
+        : '';
+  if (message) showAccountFeedbackBanner(message, 'error');
+  else if (
+    accountFeedbackBannerElement.textContent === 'As senhas não coincidem.' ||
+    accountFeedbackBannerElement.textContent === 'A senha precisa ter pelo menos 8 caracteres.'
+  )
+    clearAccountFeedbackBanner();
+}
+function clearAccountErrorOnInput() {
+  if (accountFeedbackBannerElement.dataset.state === 'error') {
+    clearAccountFeedbackBanner();
+    document.querySelector('#account-confirmation-actions').hidden = true;
+  }
+}
+document.querySelector('#account-login-email').addEventListener('input', clearAccountErrorOnInput);
+document
+  .querySelector('#account-login-password')
+  .addEventListener('input', clearAccountErrorOnInput);
+document.querySelector('#account-login-password').addEventListener('input', updateSignupValidation);
+document
+  .querySelector('#account-password-confirm')
+  .addEventListener('input', updateSignupValidation);
+
+document.querySelector('#account-confirmed-login').addEventListener('click', () => {
+  document.querySelector('#account-confirmation-actions').hidden = true;
+  document.querySelector('#account-login-password').focus();
+});
+document.querySelector('#account-resend-confirmation').addEventListener('click', async () => {
+  const button = document.querySelector('#account-resend-confirmation');
+  button.disabled = true;
+  try {
+    await requestJson('/api/account/signup/resend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: confirmationEmail }),
+    });
+    showAccountFeedbackBanner(accountEmailSentMessage(confirmationEmail));
+    document.querySelector('#account-confirmation-actions').hidden = false;
+  } catch (error) {
+    showAccountFeedbackBanner(error.message, 'error');
+    document.querySelector('#account-confirmation-actions').hidden = false;
+  } finally {
+    button.disabled = false;
+  }
 });
 
 document.querySelector('#account-forgot-password').addEventListener('click', async () => {

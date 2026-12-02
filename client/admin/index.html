@@ -157,6 +157,19 @@
           <button id="account-login-submit" class="account-submit" type="submit">
             Entrar no FaderDeck
           </button>
+          <p id="account-signup-legal" class="account-signup-legal" hidden>
+            Ao criar sua conta, consulte os
+            <a href="https://faderdeck.com.br/termos.html" target="_blank" rel="noopener noreferrer"
+              >Termos de Uso</a
+            >
+            e a
+            <a
+              href="https://faderdeck.com.br/privacidade.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Política de Privacidade</a
+            >.
+          </p>
           <div id="account-reset-step-links" class="account-reset-step-links" hidden>
             <p id="account-reset-verify-email-display" class="account-reset-step-email" hidden>
               Código enviado para: <span id="reset-verify-email"></span>
@@ -175,6 +188,15 @@
             </button>
           </div>
         </form>
+
+        <div id="account-confirmation-actions" class="account-confirmation-actions" hidden>
+          <button id="account-confirmed-login" class="account-link" type="button">
+            Já confirmei / Entrar
+          </button>
+          <button id="account-resend-confirmation" class="account-link" type="button">
+            Reenviar e-mail
+          </button>
+        </div>
 
         <nav id="account-auth-footer" class="account-auth-footer" aria-label="Opções de conta">
           <div id="account-login-footer" class="account-footer-row">

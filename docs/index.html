@@ -19,6 +19,12 @@
   <aside class="auth-feedback" id="auth-feedback" role="status" aria-live="polite" hidden>
     <div class="auth-feedback-content">
       <p id="auth-feedback-message"></p>
+      <form id="auth-confirmation-resend" class="auth-confirmation-resend" hidden>
+        <label for="auth-confirmation-email">E-mail</label>
+        <input id="auth-confirmation-email" type="email" autocomplete="email" required>
+        <button id="auth-confirmation-submit" type="submit">Reenviar link de confirmação</button>
+        <p id="auth-confirmation-result" role="status" hidden></p>
+      </form>
       <div id="payment-confirmation-details" hidden>
         <p id="payment-confirmation-instructions"></p>
         <div id="payment-new-downloads" class="payment-downloads" hidden>
@@ -100,7 +106,7 @@
       <div class="section-heading"><div><span class="eyebrow">ESCOLHA SEU SETUP</span><h2>Comece no seu<br><span class="muted-heading">ritmo.</span></h2></div><p>Experimente no seu setup e escolha a licença para seus computadores.</p></div>
       <div class="trial-banner"><div><span class="platform-kicker">TESTE GRÁTIS</span><h3>7 dias para experimentar</h3><p>Sem cartão de crédito. Acesso completo para testar no seu setup.</p></div><a class="button button-secondary" href="#downloads">Começar teste grátis</a></div>
       <div class="plan-grid">
-        <article class="plan-card"><span class="platform-kicker">SEU SETUP PRINCIPAL</span><h3>Plano Solo</h3><p class="plan-price"><small>R$</small> 30</p><p>Pagamento único · licença vitalícia</p><ul class="plan-features"><li>Ideal para uso individual.</li><li>Licença vitalícia vinculada a 1 computador.</li><li>Faders, pads, Modo Palco e sincronia em tempo real.</li></ul><button class="button button-primary plan-buy-button" type="button" data-checkout-plan="solo">Assinar Plano Solo (R$ 30)</button></article>
+        <article class="plan-card"><span class="platform-kicker">SEU SETUP PRINCIPAL</span><h3>Plano Solo</h3><p class="plan-price"><small>R$</small> 30</p><p>Pagamento único · licença vitalícia</p><ul class="plan-features"><li>Ideal para uso individual.</li><li>Licença vitalícia vinculada a 1 computador.</li><li>Faders, Modo Palco e sincronia em tempo real.</li></ul><button class="button button-primary plan-buy-button" type="button" data-checkout-plan="solo">Assinar Plano Solo (R$ 30)</button></article>
         <article class="plan-card plan-featured"><span class="platform-kicker">MAIS VERSÁTIL</span><h3>Plano Multi</h3><p class="plan-price"><small>R$</small> 50</p><p>Pagamento único · licença vitalícia</p><ul class="plan-features"><li>Ideal para setups completos e equipes.</li><li>Licença vitalícia para até 2 computadores simultâneos.</li><li>Todos os recursos do Plano Solo.</li></ul><button class="button button-primary plan-buy-button" type="button" data-checkout-plan="multi">Assinar Plano Multi (R$ 50)</button></article>
       </div>
       <p class="review-note">A diferença entre os planos é a quantidade de computadores ativados. Celulares e tablets conectam-se ao computador pela mesma rede local. Os links de pagamento são válidos por uma hora.</p>

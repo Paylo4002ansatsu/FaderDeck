@@ -23,10 +23,13 @@ e as funções correspondentes também foram implantadas no projeto vinculado.
   obrigatória e requisitos reforçados para senhas e troca de senha. Isto não altera
   a configuração hospedada; revise e configure essas opções separadamente no painel
   do projeto remoto antes de habilitar Auth.
+- A expiração dos OTPs de e-mail é de 86400 segundos (`auth.email.otp_expiry`,
+  correspondente a `mailer_otp_exp` no Auth remoto); esse prazo também afeta
+  outros fluxos de e-mail, como recuperação de senha.
 - O projeto Supabase remoto aparece vinculado neste checkout e a CLI autenticada
   consegue listá-lo como `ACTIVE_HEALTHY`. A migration foi aplicada ao projeto
-  remoto após autorização explícita. Nenhuma configuração de Auth ou função remota
-  foi alterada.
+  remoto após autorização explícita. A expiração de OTP por e-mail no Auth remoto
+  foi atualizada para 86400 segundos; nenhuma função remota foi alterada.
 - Podman está instalado e a stack local está ativa com Postgres e Auth. Os
   serviços não necessários a esta validação não foram iniciados. `db lint` não
   encontrou erros no schema `public`.

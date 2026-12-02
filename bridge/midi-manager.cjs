@@ -47,6 +47,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
   let midiOutput = null;
   let midiInput = null;
   let selectedOutputIndex = NO_MIDI_PORT;
+  let selectedOutputName = '';
   let selectedInputIndex = NO_MIDI_PORT;
 
   function initializeVirtualOutput() {
@@ -56,6 +57,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
       virtualOutput.openVirtualPort('FaderDeck');
       midiOutput = virtualOutput;
       selectedOutputIndex = VIRTUAL_OUTPUT_INDEX;
+      selectedOutputName = 'FaderDeck (virtual)';
       return true;
     } catch (error) {
       try {
@@ -64,6 +66,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
       virtualOutput = null;
       midiOutput = null;
       selectedOutputIndex = NO_MIDI_PORT;
+      selectedOutputName = '';
       throw error;
     }
   }
@@ -138,6 +141,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
       throw new Error('A entrada MIDI selecionada não está mais disponível.');
     closePorts();
     selectedOutputIndex = outIndex;
+    selectedOutputName = ports.outputs.find((port) => port.index === outIndex)?.name || '';
     selectedInputIndex = inIndex;
     try {
       if (selectedOutputIndex === VIRTUAL_OUTPUT_INDEX && virtualOutput) midiOutput = virtualOutput;
@@ -156,12 +160,34 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
     } catch (error) {
       closePorts();
       selectedOutputIndex = NO_MIDI_PORT;
+      selectedOutputName = '';
       selectedInputIndex = NO_MIDI_PORT;
       midiOutput = null;
       midiInput = null;
       throw error;
     }
     return { outputIndex: selectedOutputIndex, inputIndex: selectedInputIndex };
+  }
+
+  function autoSelectWindowsOutput(preferredName = '') {
+    if (platform !== 'win32') throw new Error('Seleção automática disponível apenas no Windows.');
+    const ports = listPorts();
+    if (ports.warning) throw new Error(ports.warning);
+    const current = midiOutput && ports.outputs.find((port) => port.name === selectedOutputName);
+    if (current) {
+      selectedOutputIndex = current.index;
+      return { ...ports, outputIndex: current.index, inputIndex: selectedInputIndex };
+    }
+    const preferred = ports.outputs.find((port) => port.name === preferredName);
+    const candidate =
+      preferred ||
+      ports.outputs.find((port) => /faderdeck/i.test(port.name)) ||
+      ports.outputs.find((port) => /loopmidi/i.test(port.name));
+    const inputIndex = ports.inputs.some((port) => port.index === selectedInputIndex)
+      ? selectedInputIndex
+      : NO_MIDI_PORT;
+    if (candidate || midiOutput) selectPorts(candidate?.index ?? NO_MIDI_PORT, inputIndex);
+    return { ...ports, outputIndex: selectedOutputIndex, inputIndex: selectedInputIndex };
   }
 
   function send(bytes) {
@@ -181,6 +207,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
       midiOutput = null;
     }
     selectedOutputIndex = NO_MIDI_PORT;
+    selectedOutputName = '';
     selectedInputIndex = NO_MIDI_PORT;
   }
 
@@ -189,6 +216,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
     listPorts,
     closePorts,
     selectPorts,
+    autoSelectWindowsOutput,
     send,
     shutdown,
     hasOutput: () => Boolean(midiOutput),
@@ -197,6 +225,9 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
     },
     get selectedInputIndex() {
       return selectedInputIndex;
+    },
+    get selectedOutputName() {
+      return selectedOutputName;
     },
     get virtualOutput() {
       return virtualOutput;

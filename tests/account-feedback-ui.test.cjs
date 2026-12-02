@@ -18,7 +18,7 @@ test('account feedback banner displays the confirmation guidance prominently', (
   );
   assert.match(
     script,
-    /Enviamos um link de confirmação para o seu e-mail\. Verifique sua caixa de entrada e spam\./,
+    /O link é válido por 24 horas — se você pediu mais de um e-mail, clique sempre no mais recente\./,
   );
   assert.match(script, /Aguarde 60 segundos antes de solicitar um novo código de recuperação\./);
   assert.match(script, /\/rate limit\|for security purposes\/i\.test\(message\)/);
@@ -37,7 +37,7 @@ test('account feedback banner displays the confirmation guidance prominently', (
   );
 });
 
-test('account feedback clears only on retries or a user-selected tab change', () => {
+test('account feedback clears on retries, editing or a user-selected tab change', () => {
   assert.match(script, /if \(clearFeedback && modeChanged\) clearAccountFeedbackBanner\(\)/);
   assert.match(
     script,
@@ -49,7 +49,7 @@ test('account feedback clears only on retries or a user-selected tab change', ()
   );
   assert.match(
     script,
-    /if \(status\.confirmation_required\) {[\s\S]*?showAccountFeedbackBanner\(ACCOUNT_EMAIL_SENT_MESSAGE\)/,
+    /if \(status\.confirmation_required\) {[\s\S]*?showAccountFeedbackBanner\(accountEmailSentMessage\(email\)\)/,
   );
   assert.match(
     script,
@@ -94,7 +94,7 @@ test('Electron main-window access modal renders the redesigned account flows', (
   assert.match(desktopOverlay, /\/api\/account\/reset-password\/verify/);
   assert.match(desktopOverlay, /\/api\/account\/reset-password\/confirm/);
   assert.match(desktopOverlay, /\/api\/account\/trial\/start/);
-  assert.match(desktopOverlay, /Verifique sua caixa de entrada \(e spam\) para continuar\./);
+  assert.match(desktopOverlay, /O link é válido por 24 horas/);
   assert.match(desktopOverlay, /\/error sending recovery email\/i\.test\(message\)/);
   assert.match(
     desktopOverlay,

@@ -237,6 +237,30 @@ for (const action of ['start', 'status', 'open']) {
   });
 }
 
+function isTrustedPanelEvent(event) {
+  return (
+    panelWindow &&
+    event.sender === panelWindow.webContents &&
+    event.senderFrame === event.sender.mainFrame &&
+    isTrustedPanelUrl(event.senderFrame.url, port)
+  );
+}
+
+for (const [action, handler] of [
+  ['status', () => bridge.getWindowsMidiPorts()],
+  ['select', (name) => bridge.selectWindowsMidiOutput(name)],
+  [
+    'open-loopmidi',
+    () => shell.openExternal('https://www.tobias-erichsen.de/software/loopmidi.html'),
+  ],
+]) {
+  ipcMain.handle(`faderdeck-midi:${action}`, (event, name) => {
+    if (!isTrustedPanelEvent(event) || process.platform !== 'win32' || !bridge)
+      throw new Error('Acesso à configuração MIDI não autorizado.');
+    return handler(name);
+  });
+}
+
 async function showQr() {
   await openPanel();
   if (!panelWindow || panelWindow.isDestroyed()) return;
@@ -262,8 +286,8 @@ function buildAppMenu() {
             click: () => showQr().catch(reportPanelError),
           },
           {
-            label: 'Portas MIDI e administração…',
-            click: () => openExternalUrl(`http://127.0.0.1:${port}/bridge`),
+            label: 'Portas MIDI…',
+            click: () => showQr().catch(reportPanelError),
           },
           { type: 'separator' },
           { role: 'hide', label: 'Ocultar FaderDeck' },
@@ -317,8 +341,8 @@ function buildTrayMenu() {
       { label: 'Abrir painel', click: () => openPanel().catch(reportPanelError) },
       { label: 'Copiar link do celular', click: () => clipboard.writeText(bridge.mobileUrl()) },
       {
-        label: 'Portas MIDI e administração…',
-        click: () => openExternalUrl(`http://127.0.0.1:${port}/bridge`),
+        label: 'Portas MIDI…',
+        click: () => showQr().catch(reportPanelError),
       },
       { type: 'separator' },
       { label: 'Renovar código de pareamento…', click: renewToken },

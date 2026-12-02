@@ -114,6 +114,7 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     'checkout-auth-close',
     'auth-feedback',
     'auth-feedback-message',
+    'auth-confirmation-resend',
     'payment-confirmation-details',
     'payment-confirmation-instructions',
     'payment-new-downloads',
@@ -288,6 +289,78 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     },
   };
 }
+
+test('expired auth links in query or hash offer signup resend and close', async () => {
+  for (const location of [
+    { search: '?error=access_denied&error_code=otp_expired', hash: '' },
+    { search: '', hash: '#error=access_denied&error_code=otp_expired' },
+    { search: '', hash: '#error=access_denied&error_description=Email+link+is+expired' },
+  ]) {
+    class Element {
+      constructor() {
+        this.hidden = true;
+        this.value = '';
+        this.dataset = {};
+        this.listeners = {};
+      }
+      addEventListener(name, callback) {
+        this.listeners[name] = callback;
+      }
+      async fire(name) {
+        await this.listeners[name]({ preventDefault() {} });
+      }
+    }
+    const elements = new Map();
+    const document = {
+      title: 'FaderDeck',
+      querySelector(selector) {
+        if (!elements.has(selector)) elements.set(selector, new Element());
+        return elements.get(selector);
+      },
+    };
+    const calls = [];
+    let resendError = null;
+    const supabase = {
+      auth: {
+        onAuthStateChange() {},
+        async resend(options) {
+          calls.push(options);
+          return { error: resendError };
+        },
+      },
+    };
+    const window = {
+      location: { ...location, pathname: '/', origin: 'https://faderdeck.com.br' },
+      history: { replaceState() {} },
+    };
+    vm.runInNewContext(
+      authCallback
+        .replace(/^import .*;\n/gm, '')
+        .replaceAll('import.meta.env.VITE_SUPABASE_URL', "'https://example.supabase.co'")
+        .replaceAll('import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY', "'public-key'")
+        .replace(/export \{ supabase \};/, ''),
+      { document, window, URLSearchParams, createClient: () => supabase },
+    );
+    const banner = elements.get('#auth-feedback-message');
+    assert.match(banner.textContent, /Este link de confirmação ou acesso expirou/);
+    assert.doesNotMatch(banner.textContent, /recuperação de senha/);
+    assert.equal(elements.get('#auth-confirmation-resend').hidden, false);
+    elements.get('#auth-confirmation-email').value = 'user@example.com';
+    await elements.get('#auth-confirmation-resend').fire('submit');
+    assert.equal(calls[0].type, 'signup');
+    assert.equal(calls[0].email, 'user@example.com');
+    assert.match(elements.get('#auth-confirmation-result').textContent, /novo link/);
+    resendError = new Error('Rate limit');
+    await elements.get('#auth-confirmation-resend').fire('submit');
+    assert.match(
+      elements.get('#auth-confirmation-result').textContent,
+      /Não foi possível reenviar/,
+    );
+    assert.equal(elements.get('#auth-confirmation-submit').disabled, false);
+    await elements.get('#auth-feedback-close').fire('click');
+    assert.equal(elements.get('#auth-feedback').hidden, true);
+  }
+});
 
 function visibleActions(elements) {
   return [

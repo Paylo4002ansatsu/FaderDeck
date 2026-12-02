@@ -51,6 +51,10 @@
 .auth-feedback[hidden],.auth-modal-backdrop[hidden]{display:none}
 .auth-feedback p{margin:0;font-size:14px;font-weight:600;line-height:1.55}
 .auth-feedback-content{min-width:0}
+.auth-confirmation-resend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.auth-confirmation-resend label{font-size:13px}
+.auth-confirmation-resend input{min-width:0;flex:1 1 190px;padding:8px;border:1px solid #b56d68;border-radius:6px;background:#fff;color:#161616;font:14px var(--sans)}
+.auth-confirmation-resend p{flex-basis:100%}
 .auth-feedback{max-height:calc(100dvh - 36px);overflow-y:auto;align-items:flex-start}
 .auth-feedback #payment-confirmation-instructions{margin-top:8px;font-weight:400;overflow-wrap:anywhere}
 .payment-downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}

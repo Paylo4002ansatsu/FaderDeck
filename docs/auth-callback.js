@@ -3,6 +3,10 @@ import { trapDialogKeys } from './dialog.js';
 
 const feedback = document.querySelector('#auth-feedback');
 const feedbackMessage = document.querySelector('#auth-feedback-message');
+const confirmationResend = document.querySelector('#auth-confirmation-resend');
+const confirmationEmail = document.querySelector('#auth-confirmation-email');
+const confirmationSubmit = document.querySelector('#auth-confirmation-submit');
+const confirmationResult = document.querySelector('#auth-confirmation-result');
 const recoveryModal = document.querySelector('#password-recovery-modal');
 const recoveryForm = document.querySelector('#password-recovery-form');
 const recoveryError = document.querySelector('#password-recovery-error');
@@ -14,14 +18,19 @@ const queryParams = new URLSearchParams(window.location.search);
 const hashParams = new URLSearchParams(window.location.hash.slice(1));
 const callbackType = queryParams.get('type') || hashParams.get('type') || '';
 const callbackError = queryParams.get('error_description') || hashParams.get('error_description');
+const callbackErrorCode = queryParams.get('error_code') || hashParams.get('error_code');
 const hasAuthCallback =
-  ['code', 'error', 'error_description', 'token_hash'].some((key) => queryParams.has(key)) ||
-  ['access_token', 'refresh_token', 'error', 'error_description', 'token_hash'].some((key) =>
-    hashParams.has(key),
+  ['code', 'error', 'error_code', 'error_description', 'token_hash'].some((key) =>
+    queryParams.has(key),
+  ) ||
+  ['access_token', 'refresh_token', 'error', 'error_code', 'error_description', 'token_hash'].some(
+    (key) => hashParams.has(key),
   ) ||
   ['signup', 'email', 'recovery'].includes(callbackType);
 const invalidLinkMessage =
   'Este link expirou ou é inválido. Solicite uma nova recuperação de senha pelo aplicativo FaderDeck.';
+const expiredLinkMessage =
+  'Este link de confirmação ou acesso expirou (ou já foi substituído por um envio mais recente).';
 const confirmationMessage =
   'E-mail confirmado com sucesso! Sua conta está ativa — você já pode abrir o aplicativo FaderDeck e entrar para iniciar seu teste grátis de 7 dias.';
 const passwordUpdatedMessage =
@@ -41,6 +50,8 @@ const supabase =
 
 function showAuthFeedback(message, state = 'success') {
   document.querySelector('#payment-confirmation-details').hidden = true;
+  confirmationResend.hidden = true;
+  confirmationResult.hidden = true;
   feedbackMessage.textContent = message;
   feedback.dataset.state = state;
   feedback.hidden = false;
@@ -49,6 +60,13 @@ function showAuthFeedback(message, state = 'success') {
 function clearAuthFeedback() {
   feedback.hidden = true;
   feedbackMessage.textContent = '';
+  confirmationResend.hidden = true;
+  confirmationResult.hidden = true;
+}
+
+function showExpiredLink() {
+  showAuthFeedback(expiredLinkMessage, 'error');
+  confirmationResend.hidden = false;
 }
 
 function clearAuthCallbackUrl() {
@@ -86,12 +104,17 @@ function callbackFailureMessage(error) {
   return 'Não foi possível processar o link. Verifique sua conexão e, se necessário, solicite outro pelo aplicativo FaderDeck.';
 }
 
+function isExpiredLink(code, message) {
+  return code === 'otp_expired' || /expired/i.test(String(message || ''));
+}
+
 async function processAuthCallback() {
   if (!hasAuthCallback) return;
 
-  if (callbackError || queryParams.has('error') || hashParams.has('error')) {
+  if (callbackError || callbackErrorCode || queryParams.has('error') || hashParams.has('error')) {
     clearAuthCallbackUrl();
-    showAuthFeedback(invalidLinkMessage, 'error');
+    if (isExpiredLink(callbackErrorCode, callbackError)) showExpiredLink();
+    else showAuthFeedback(callbackFailureMessage({ message: callbackError }), 'error');
     return;
   }
 
@@ -130,11 +153,35 @@ async function processAuthCallback() {
   } catch (error) {
     clearAuthCallbackUrl();
     if (callbackType === 'recovery') closePasswordRecoveryModal();
-    showAuthFeedback(callbackFailureMessage(error), 'error');
+    if (isExpiredLink(error?.code, error?.message)) showExpiredLink();
+    else showAuthFeedback(callbackFailureMessage(error), 'error');
   }
 }
 
 document.querySelector('#auth-feedback-close').addEventListener('click', clearAuthFeedback);
+
+confirmationResend.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  confirmationSubmit.disabled = true;
+  confirmationResult.hidden = true;
+  try {
+    if (!supabase) throw new Error('Supabase Auth is not configured.');
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: confirmationEmail.value.trim(),
+      options: { emailRedirectTo: window.location.origin + '/' },
+    });
+    if (error) throw error;
+    confirmationResult.textContent =
+      'Se o cadastro estiver pendente, enviaremos um novo link de confirmação. Use o e-mail mais recente.';
+  } catch {
+    confirmationResult.textContent =
+      'Não foi possível reenviar o link de confirmação. Verifique o e-mail e tente novamente.';
+  } finally {
+    confirmationResult.hidden = false;
+    confirmationSubmit.disabled = false;
+  }
+});
 
 if (supabase) {
   supabase.auth.onAuthStateChange((event) => {

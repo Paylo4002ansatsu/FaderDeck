@@ -231,6 +231,7 @@ for (const kind of ['license', 'trial']) {
       await expect.poll(() => fixture.state.sends).toEqual([[144, 60, 100]]);
       now += 1;
       await page.evaluate(() => window.__fdGetAccountStatus(true));
+      await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
       await expect(page.locator('.fdqr-access')).toBeVisible();
       await expect(
         page.getByText('Conecte-se à internet para revalidar seu acesso.'),
@@ -246,6 +247,7 @@ test('expired trial takes priority and the real gateway still blocks MIDI', asyn
   const fixture = await createFixture({ allowed: false, kind: 'none' }, true);
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(
       page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),
     ).toBeVisible();
@@ -253,9 +255,7 @@ test('expired trial takes priority and the real gateway still blocks MIDI', asyn
     await page.evaluate(() => window.__fdGetAccountStatus());
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(
-      page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),
-    ).toBeVisible();
+    await expect(page.locator('.fdqr-access')).toHaveCount(0);
     expect(await sendMidi(page, true)).toMatchObject({
       type: 'error',
       code: 'ENTITLEMENT_REQUIRED',
@@ -290,6 +290,7 @@ test('expired user can buy, see payment errors and unlock MIDI after confirmatio
   );
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Assinar Plano Multi (R$ 50)' })).toBeVisible();
     const popupPromise = page.waitForEvent('popup');
@@ -333,6 +334,7 @@ test('license refresh is available even when a trial could be started', async ({
   );
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(
       page.getByRole('button', { name: 'Iniciar teste grátis de 7 dias' }),
     ).toBeVisible();
@@ -358,6 +360,7 @@ test('waits for the account response before displaying an available update', asy
     await expect.poll(() => fixture.state.updateChecks).toBe(1);
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
     releaseStatus();
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(
       page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),
     ).toBeVisible();
@@ -376,6 +379,7 @@ test('does not open the update when the account cannot be checked', async ({ pag
   );
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
     await expect(
       page.getByText('Não foi possível consultar a conta.', { exact: false }),
     ).toBeVisible();
@@ -451,6 +455,7 @@ test('a validation failure is not presented as an expired trial', async ({ page 
   );
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(
       page.getByText('Não foi possível verificar sua licença no servidor. Tente novamente.'),
     ).toBeVisible();
@@ -507,6 +512,7 @@ test('a later denial removes the update and displays the expired-trial lock', as
     fixture.state.expired = true;
     await page.evaluate(() => window.__fdGetAccountStatus(true));
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await expect(
       page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),
     ).toBeVisible();
@@ -533,6 +539,7 @@ test('revocation replaces an open account dialog after device activation', async
   });
   try {
     await injectDesktopScripts(page, fixture);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await page.getByRole('button', { name: 'Reativar este computador' }).click();
     await expect(page.getByText('Sua licença está ativa.')).toBeVisible();
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
@@ -543,7 +550,7 @@ test('revocation replaces an open account dialog after device activation', async
       page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.fdqr-access')).toBeVisible();
+    await expect(page.locator('.fdqr-access')).toHaveCount(0);
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
   } finally {
     await fixture.close();
@@ -569,6 +576,7 @@ test('a pending update appears after activating a device and closing the account
   try {
     await injectDesktopScripts(page, fixture);
     await expect.poll(() => fixture.state.updateChecks).toBe(1);
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     await page.getByRole('button', { name: 'Reativar este computador' }).click();
     await expect(page.getByText('Sua licença está ativa.')).toBeVisible();
     await expect(page.locator('.fd-update-overlay')).toHaveCount(0);
@@ -629,6 +637,7 @@ test('a late pairing response cannot close or replace the expired-trial lock', a
     fixture.state.entitlement = { allowed: false, kind: 'none' };
     fixture.state.expired = true;
     await page.evaluate(() => window.__fdGetAccountStatus(true));
+    await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     releasePairing();
     await expect(
       page.getByRole('heading', { name: 'Período de Avaliação Encerrado' }),

@@ -456,6 +456,7 @@ async function isNewCheckoutAccount(user, order, license) {
 
 function showPaymentConfirmation(label, email, accountType) {
   const feedback = document.querySelector('#auth-feedback');
+  document.querySelector('#auth-confirmation-resend').hidden = true;
   document.querySelector('#auth-feedback-message').textContent =
     `Pagamento confirmado. Sua licença ${label} está ativa.`;
   const instructions = document.querySelector('#payment-confirmation-instructions');
@@ -578,6 +579,7 @@ async function readPaymentStatus() {
   } else if (activeLicense) {
     const label = license.plan_code === 'solo_30' ? 'Solo' : 'Multi';
     const feedback = document.querySelector('#auth-feedback');
+    document.querySelector('#auth-confirmation-resend').hidden = true;
     document.querySelector('#payment-confirmation-details').hidden = true;
     document.querySelector('#auth-feedback-message').textContent =
       `Sua licença ${label} está ativa.`;

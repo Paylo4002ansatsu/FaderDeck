@@ -5,6 +5,218 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 
+for (const view of ['desktop', 'administration']) {
+  for (const outcome of ['new account', 'duplicate', 'email failure']) {
+    test(`${view} signup handles ${outcome}`, async ({ page }) => {
+      const calls = [];
+      await page.route('**/api/**', async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+        if (pathname === '/api/pairing') {
+          return route.fulfill({
+            json: { url: 'https://localhost/#bridgeToken=test', addresses: [] },
+          });
+        }
+        if (pathname === '/api/ports') {
+          return route.fulfill({
+            json: { outputs: [], inputs: [], outputIndex: -1, inputIndex: -1 },
+          });
+        }
+        if (pathname === '/api/account/signup' || pathname === '/api/account/signup/resend') {
+          calls.push({ path: pathname, body: request.postDataJSON() });
+        }
+        if (pathname === '/api/account/signup' && outcome === 'duplicate') {
+          return route.fulfill({
+            status: 409,
+            json: {
+              code: 'USER_ALREADY_EXISTS',
+              error: 'Este e-mail já possui uma conta cadastrada. Use a aba Entrar para acessar.',
+            },
+          });
+        }
+        if (pathname === '/api/account/signup' && outcome === 'email failure') {
+          return route.fulfill({
+            status: 502,
+            json: {
+              code: 'EMAIL_SEND_FAILED',
+              error:
+                'Não foi possível enviar o e-mail de confirmação agora. Aguarde alguns instantes e tente novamente.',
+            },
+          });
+        }
+        if (pathname === '/api/account/signup/resend') {
+          return route.fulfill({ json: { message: 'Enviaremos um novo link de confirmação.' } });
+        }
+        return route.fulfill({
+          json: {
+            session: { authenticated: false },
+            supabase_configured: true,
+            confirmation_required: pathname === '/api/account/signup',
+            entitlement: { allowed: false, kind: 'none' },
+          },
+        });
+      });
+      await page.goto('/');
+      await page.setContent(
+        view === 'desktop'
+          ? '<!doctype html><html><head></head><body></body></html>'
+          : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
+      );
+      await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+      await page.addScriptTag({
+        path: path.join(
+          root,
+          view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js',
+        ),
+      });
+      if (view === 'desktop') await page.locator('#fd-account-status button').click();
+      await page
+        .getByRole(view === 'desktop' ? 'tab' : 'button', { name: 'Criar conta', exact: true })
+        .click();
+      const email = page.locator(
+        view === 'desktop' ? '#fdqr-account-email' : '#account-login-email',
+      );
+      const password = page.locator(
+        view === 'desktop' ? '#fdqr-account-password' : '#account-login-password',
+      );
+      const confirm = page.locator(
+        view === 'desktop' ? '#fdqr-account-password-confirm' : '#account-password-confirm',
+      );
+      await expect(page.getByRole('link', { name: 'Termos de Uso' })).toHaveAttribute(
+        'href',
+        'https://faderdeck.com.br/termos.html',
+      );
+      await expect(page.getByRole('link', { name: 'Política de Privacidade' })).toHaveAttribute(
+        'target',
+        '_blank',
+      );
+      await email.fill('new@example.com');
+      await password.fill('short');
+      await expect(page.getByText('A senha precisa ter pelo menos 8 caracteres.')).toBeVisible();
+      await password.fill('secure-password');
+      await confirm.fill('different-password');
+      await expect(page.getByText('As senhas não coincidem.')).toBeVisible();
+      expect(await confirm.evaluate((input) => input.checkValidity())).toBe(false);
+      await confirm.fill('secure-password');
+      expect(await confirm.evaluate((input) => input.checkValidity())).toBe(true);
+      await page.getByRole('button', { name: 'Criar conta e testar grátis' }).click();
+      if (outcome === 'duplicate') {
+        await expect(page.getByText(/Este e-mail já possui uma conta cadastrada/)).toBeVisible();
+      } else if (outcome === 'email failure') {
+        await expect(
+          page.getByText(
+            'Não foi possível enviar o e-mail de confirmação agora. Aguarde alguns instantes e tente novamente.',
+          ),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('button', { name: 'Criar conta e testar grátis' }),
+        ).toBeVisible();
+      } else {
+        await expect(page.getByText(/new@example\.com/)).toBeVisible();
+        await expect(page.getByText(/O link é válido por 24 horas/)).toBeVisible();
+        await page.getByRole('button', { name: 'Reenviar e-mail', exact: true }).click();
+        await expect(page.getByText(/O link é válido por 24 horas/)).toBeVisible();
+        await page.getByRole('button', { name: 'Já confirmei / Entrar' }).click();
+        expect(calls[1]).toEqual({
+          path: '/api/account/signup/resend',
+          body: { email: 'new@example.com' },
+        });
+      }
+      if (outcome !== 'email failure') {
+        await expect(page.getByRole('button', { name: 'Entrar no FaderDeck' })).toBeVisible();
+      }
+      await expect(email).toHaveValue('new@example.com');
+      expect(calls[0]).toEqual({
+        path: '/api/account/signup',
+        body: { email: 'new@example.com', password: 'secure-password' },
+      });
+    });
+  }
+}
+
+for (const view of ['desktop', 'administration']) {
+  test(`${view} login offers confirmation resend and clears errors on editing`, async ({
+    page,
+  }) => {
+    const calls = [];
+    await page.route('**/api/**', async (route) => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      if (pathname === '/api/account/login') {
+        return route.fulfill({
+          status: 401,
+          json: {
+            code: 'EMAIL_NOT_CONFIRMED',
+            error:
+              'Seu e-mail ainda não foi confirmado. Abra o e-mail mais recente enviado pelo FaderDeck e clique no link de ativação.',
+          },
+        });
+      }
+      if (pathname === '/api/account/signup/resend') {
+        calls.push(request.postDataJSON());
+        return route.fulfill({ json: { message: 'Enviado.' } });
+      }
+      if (pathname === '/api/pairing') {
+        return route.fulfill({
+          json: { url: 'https://localhost/#bridgeToken=test', addresses: [] },
+        });
+      }
+      if (pathname === '/api/ports') {
+        return route.fulfill({
+          json: { outputs: [], inputs: [], outputIndex: -1, inputIndex: -1 },
+        });
+      }
+      return route.fulfill({
+        json: {
+          session: { authenticated: false },
+          supabase_configured: true,
+          entitlement: { allowed: false },
+        },
+      });
+    });
+    await page.goto('/');
+    await page.setContent(
+      view === 'desktop'
+        ? '<!doctype html><html><head></head><body></body></html>'
+        : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
+    );
+    await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+    await page.addScriptTag({
+      path: path.join(root, view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js'),
+    });
+    if (view === 'desktop') await page.locator('#fd-account-status button').click();
+    const email = page.locator(view === 'desktop' ? '#fdqr-account-email' : '#account-login-email');
+    const password = page.locator(
+      view === 'desktop' ? '#fdqr-account-password' : '#account-login-password',
+    );
+    await email.fill('user@example.com');
+    await password.fill('password');
+    await page.getByRole('button', { name: 'Entrar no FaderDeck' }).click();
+    const alert = page
+      .getByRole('status')
+      .filter({ hasText: 'Seu e-mail ainda não foi confirmado' });
+    await expect(alert).toBeVisible();
+    await expect(alert).not.toContainText('E-mail ou senha incorretos');
+    await alert.getByRole('button', { name: 'Reenviar e-mail de confirmação' }).click();
+    await expect(page.getByText(/O link é válido por 24 horas/)).toBeVisible();
+    expect(calls).toEqual([{ email: 'user@example.com' }]);
+    await page.getByRole('button', { name: 'Entrar no FaderDeck' }).click();
+    await expect(alert).toBeVisible();
+    await password.fill('new-password');
+    await expect(alert).toBeHidden();
+    await page.getByRole('button', { name: 'Entrar no FaderDeck' }).click();
+    await expect(alert).toBeVisible();
+    await email.fill('other@example.com');
+    await expect(alert).toBeHidden();
+    await page.getByRole('button', { name: 'Entrar no FaderDeck' }).click();
+    await expect(alert).toBeVisible();
+    await page
+      .getByRole(view === 'desktop' ? 'tab' : 'button', { name: 'Criar conta', exact: true })
+      .click();
+    await expect(alert).toBeHidden();
+  });
+}
+
 test('desktop Solo transfer requires confirmation and activates the new computer', async ({
   page,
 }) => {
@@ -37,6 +249,7 @@ test('desktop Solo transfer requires confirmation and activates the new computer
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Fazer upgrade para Plano Multi (R$ 50)' }),
@@ -82,6 +295,7 @@ test('desktop Solo cooldown hides transfer and shows the next date', async ({ pa
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText(/Transferência de dispositivo já utilizada/)).toContainText('2027');
   await expect(page.getByRole('button', { name: /Trocar computador principal/ })).toHaveCount(0);
   await expect(
@@ -174,6 +388,7 @@ for (const view of ['desktop', 'administration']) {
       await page.setContent('<!doctype html><html><head></head><body></body></html>');
       await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
       await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+      await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     } else {
       await page.setContent(
         require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
@@ -211,6 +426,7 @@ test('desktop overlay completes recovery and supports retry and changing email',
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
   await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
 
   await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
   await page.getByLabel('E-MAIL').fill('first@example.com');

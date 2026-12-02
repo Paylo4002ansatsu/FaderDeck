@@ -69,9 +69,11 @@ test('signup and password reset call Supabase with the expected options', async 
 
   const auth = getSupabaseClient().auth;
   const originalSignUp = auth.signUp;
+  const originalResend = auth.resend;
   const originalResetPasswordForEmail = auth.resetPasswordForEmail;
   let signupCredentials;
   let resetArguments;
+  let resendArguments;
   auth.signUp = async (credentials) => {
     signupCredentials = credentials;
     return { data: { user: { email: credentials.email }, session: null }, error: null };
@@ -80,10 +82,15 @@ test('signup and password reset call Supabase with the expected options', async 
     resetArguments = args;
     return { data: {}, error: null };
   };
+  auth.resend = async (args) => {
+    resendArguments = args;
+    return { data: {}, error: null };
+  };
 
   try {
     const signup = await signUpWithEmailAndPassword('new@example.com', 'secure-password');
     await resetPasswordForEmail('new@example.com');
+    await require('../bridge/supabase-client.cjs').resendSignupConfirmation('new@example.com');
 
     assert.deepEqual(signupCredentials, {
       email: 'new@example.com',
@@ -92,8 +99,19 @@ test('signup and password reset call Supabase with the expected options', async 
     });
     assert.equal(signup.session, null);
     assert.deepEqual(resetArguments, ['new@example.com']);
+    assert.deepEqual(resendArguments, {
+      type: 'signup',
+      email: 'new@example.com',
+      options: { emailRedirectTo: 'https://faderdeck.com.br' },
+    });
+    auth.signUp = async () => ({ data: { user: { identities: [] }, session: null }, error: null });
+    await assert.rejects(
+      signUpWithEmailAndPassword('existing@example.com', 'secure-password'),
+      (error) => error.code === 'user_already_exists',
+    );
   } finally {
     auth.signUp = originalSignUp;
+    auth.resend = originalResend;
     auth.resetPasswordForEmail = originalResetPasswordForEmail;
     if (originalUrl === undefined) delete process.env.SUPABASE_URL;
     else process.env.SUPABASE_URL = originalUrl;

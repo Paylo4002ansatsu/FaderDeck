@@ -3,6 +3,21 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.15
+
+### Destaques para você
+
+- Conecte o celular e configure a saída MIDI diretamente pelo indicador ou menu do aplicativo.
+- No Windows, encontre automaticamente a porta loopMIDI ou siga o assistente para criá-la.
+- Receba instruções claras para confirmar seu e-mail e reenviar links expirados.
+- Use uma interface focada em faders no desktop e no celular.
+
+### Correções & Arquitetura
+
+- Seleção e persistência da saída MIDI no Windows, preservando a porta virtual nativa no macOS.
+- Ajustes de autenticação e confirmação de e-mail, com testes de interface.
+- Controles de pads ocultos, com compatibilidade preservada para layouts existentes.
+
 ## 1.0.14
 
 ### Destaques para você

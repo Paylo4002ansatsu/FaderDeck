@@ -25,6 +25,8 @@ async function startMain(dataDir, platform) {
     starts: 0,
     shutdowns: 0,
     windows: 0,
+    handlers: {},
+    externalUrls: [],
   };
   const app = new EventEmitter();
   Object.assign(app, {
@@ -47,6 +49,8 @@ async function startMain(dataDir, platform) {
     },
     getLanPort: () => 8788,
     hasMidi: () => true,
+    getWindowsMidiPorts: () => ({ outputName: 'loopMIDI' }),
+    selectWindowsMidiOutput: (name) => name,
     getToken: () => 'token',
     shutdown: async () => {
       calls.shutdowns++;
@@ -64,6 +68,8 @@ async function startMain(dataDir, platform) {
           if (script.includes('window.__fdUpdateCheckPending')) return calls.updateBusy;
         },
       };
+      this.webContents.mainFrame = { url: 'http://127.0.0.1:8787/' };
+      calls.panelContents = this.webContents;
     }
     on() {}
     isDestroyed() {
@@ -87,7 +93,10 @@ async function startMain(dataDir, platform) {
     app,
     BrowserWindow,
     Tray,
-    Menu: { buildFromTemplate: (template) => template, setApplicationMenu: () => {} },
+    Menu: {
+      buildFromTemplate: (template) => template,
+      setApplicationMenu: (menu) => (calls.appMenu = menu),
+    },
     nativeImage: { createFromPath: () => ({ setTemplateImage: () => {} }) },
     dialog: {
       showMessageBox: async (options) => {
@@ -100,9 +109,12 @@ async function startMain(dataDir, platform) {
       },
       showErrorBox: (title, message) => calls.errors.push({ title, message }),
     },
-    shell: { openPath: async () => calls.openPathError || '', openExternal: async () => {} },
+    shell: {
+      openPath: async () => calls.openPathError || '',
+      openExternal: async (url) => calls.externalUrls.push(url),
+    },
     clipboard: { writeText: () => {} },
-    ipcMain: { handle: () => {} },
+    ipcMain: { handle: (name, handler) => (calls.handlers[name] = handler) },
   };
   const dependencies = {
     electron,
@@ -163,6 +175,41 @@ test('fresh installations start without migration dialogs or automatic QR popups
       false,
     );
   }
+});
+
+test('MIDI menu opens the pairing modal directly instead of the administration page', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-midi-menu-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const calls = await startMain(directory, 'win32');
+  const menuItem = calls.appMenu[0].submenu.find((item) => item.label === 'Portas MIDI…');
+  assert.ok(menuItem);
+  menuItem.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(calls.scripts.some((script) => script.includes('window.__fdShowQr &&')));
+});
+
+test('Windows MIDI IPC requires the trusted main frame and opens only the official site', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-midi-ipc-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const calls = await startMain(directory, 'win32');
+  const sender = calls.panelContents;
+  const event = { sender, senderFrame: sender.mainFrame };
+  assert.equal(calls.handlers['faderdeck-midi:status'](event).outputName, 'loopMIDI');
+  assert.equal(calls.handlers['faderdeck-midi:select'](event, 'Synth'), 'Synth');
+  await calls.handlers['faderdeck-midi:open-loopmidi'](event);
+  assert.deepEqual(calls.externalUrls, ['https://www.tobias-erichsen.de/software/loopmidi.html']);
+  assert.throws(() =>
+    calls.handlers['faderdeck-midi:status']({ sender, senderFrame: { url: sender.mainFrame.url } }),
+  );
+  sender.mainFrame.url = 'https://example.com/';
+  assert.throws(() => calls.handlers['faderdeck-midi:status'](event));
+  const mac = await startMain(directory, 'darwin');
+  assert.throws(() =>
+    mac.handlers['faderdeck-midi:status']({
+      sender: mac.panelContents,
+      senderFrame: mac.panelContents.mainFrame,
+    }),
+  );
 });
 
 test('automatic QR does not cover a pending or visible update', async (t) => {

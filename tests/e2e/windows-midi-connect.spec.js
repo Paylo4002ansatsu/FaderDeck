@@ -1,0 +1,141 @@
+'use strict';
+
+/* global window */
+const { test, expect } = require('@playwright/test');
+const path = require('node:path');
+
+async function setup(page, { allowed = true, available = false, platform = 'win32' } = {}) {
+  await page.route('**/api/**', (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/api/account/status') {
+      return route.fulfill({
+        json: {
+          session: { authenticated: allowed },
+          entitlement: { allowed, kind: allowed ? 'trial' : 'none' },
+        },
+      });
+    }
+    if (pathname === '/api/pairing') {
+      return route.fulfill({
+        json: {
+          url: 'http://192.168.1.1:8788/#bridgeToken=test',
+          qr: 'data:image/png;base64,AA==',
+          addresses: [],
+        },
+      });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  await page.setContent(
+    '<!doctype html><html><head></head><body><button class="midi-status-pill">MIDI</button></body></html>',
+  );
+  await page.evaluate(
+    ({ allowed, available, platform }) => {
+      window.faderDeckApiFetch = window.fetch.bind(window);
+      window.testMidi = { available, calls: 0, selected: '', opened: false, allowed };
+      window.faderDeckMidi = {
+        platform,
+        async status() {
+          window.testMidi.calls++;
+          return {
+            outputs: window.testMidi.available
+              ? [
+                  { index: 0, name: 'loopMIDI Port' },
+                  { index: 1, name: 'Outro MIDI' },
+                ]
+              : [],
+            outputIndex: window.testMidi.selected === 'Outro MIDI' ? 1 : 0,
+            outputName: window.testMidi.available
+              ? window.testMidi.selected || 'loopMIDI Port'
+              : '',
+          };
+        },
+        async selectOutput(name) {
+          window.testMidi.selected = name;
+        },
+        async openLoopMidi() {
+          window.testMidi.opened = true;
+        },
+      };
+    },
+    { allowed, available, platform },
+  );
+  await page.addScriptTag({ path: path.resolve(__dirname, '../../assets/qr-overlay.js') });
+  await expect(page.locator('#fd-account-status')).toBeVisible();
+}
+
+test('Windows MIDI indicator opens connection directly and selects an available output', async ({
+  page,
+}) => {
+  await setup(page, { available: true });
+  await page.locator('.midi-status-pill').click();
+  await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toBeVisible();
+  await expect(page.locator('.fdqr-access')).toHaveCount(0);
+  await expect(page.getByText('Saída MIDI conectada: loopMIDI Port')).toBeVisible();
+  await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
+  await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
+  await page.getByRole('button', { name: 'Trocar porta' }).click();
+  await page.locator('[data-midi-select]').selectOption('Outro MIDI');
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await expect(page.getByText('Saída MIDI conectada: Outro MIDI')).toBeVisible();
+});
+
+test('Windows detects the newly created loopMIDI port and stops polling', async ({ page }) => {
+  await setup(page);
+  await page.locator('.midi-status-pill').click();
+  await expect(page.getByText('Passo 1:', { exact: false })).toBeVisible();
+  await expect(page.getByText('Passo 2:', { exact: false })).toBeVisible();
+  await expect(page.getByAltText('QR para conectar o celular')).toBeHidden();
+  await page.getByRole('button', { name: 'Baixar loopMIDI' }).click();
+  expect(await page.evaluate(() => window.testMidi.opened)).toBe(true);
+  await page.evaluate(() => (window.testMidi.available = true));
+  await expect(page.getByText('Saída MIDI conectada: loopMIDI Port')).toBeVisible({
+    timeout: 5000,
+  });
+  await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
+  const calls = await page.evaluate(() => window.testMidi.calls);
+  await page.waitForTimeout(1700);
+  expect(await page.evaluate(() => window.testMidi.calls)).toBe(calls);
+});
+
+test('Windows allows manually selecting a physical output without a loopback port', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    window.faderDeckMidi.status = async () => ({
+      outputs: [{ index: 0, name: 'Synth' }],
+      outputIndex: window.testMidi.selected ? 0 : -1,
+      outputName: window.testMidi.selected,
+    });
+  });
+  await page.locator('.midi-status-pill').click();
+  await expect(page.getByText('Passo 1:', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Escolher porta' }).click();
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await expect(page.getByText('Saída MIDI conectada: Synth')).toBeVisible();
+  await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
+});
+
+test('port setup remains available without login but pairing remains blocked', async ({ page }) => {
+  await setup(page, { allowed: false });
+  await page.locator('.midi-status-pill').click();
+  await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toBeVisible();
+  await expect(page.locator('.fdqr-access')).toHaveCount(0);
+  await expect(page.getByText(/Para ativar o pareamento e o MIDI/)).toBeVisible();
+  await page.getByRole('button', { name: 'Fechar', exact: true }).last().click();
+  const calls = await page.evaluate(() => window.testMidi.calls);
+  await page.waitForTimeout(1700);
+  expect(await page.evaluate(() => window.testMidi.calls)).toBe(calls);
+  await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('.fdqr-access')).toBeVisible();
+});
+
+test('macOS opens the QR without showing the Windows assistant', async ({ page }) => {
+  await setup(page, { platform: 'darwin' });
+  await page.locator('.midi-status-pill').click();
+  await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
+  await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
+  expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
+});

@@ -177,6 +177,27 @@ async function signUpWithEmailAndPassword(email, password) {
     options: { emailRedirectTo: AUTH_REDIRECT_URL },
   });
   if (error) throw error;
+  if (!data?.user) {
+    const invalidResponse = new Error('Signup response did not contain a user');
+    invalidResponse.code = 'invalid_signup_response';
+    throw invalidResponse;
+  }
+  if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+    const duplicate = new Error('User already registered');
+    duplicate.code = 'user_already_exists';
+    duplicate.status = 409;
+    throw duplicate;
+  }
+  return data;
+}
+
+async function resendSignupConfirmation(email) {
+  const { data, error } = await requireSupabaseClient().auth.resend({
+    type: 'signup',
+    email,
+    options: { emailRedirectTo: AUTH_REDIRECT_URL },
+  });
+  if (error) throw error;
   return data;
 }
 
@@ -360,6 +381,7 @@ module.exports = {
   invokeEdgeFunction,
   isSupabaseConfigured,
   loadPublicSupabaseEnv,
+  resendSignupConfirmation,
   resetPasswordForEmail,
   signInWithEmailAndPassword,
   signUpWithEmailAndPassword,

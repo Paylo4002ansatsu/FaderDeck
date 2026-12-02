@@ -180,6 +180,27 @@ test('handles device removal between port listing and selection without opening 
   assert.deepEqual(state.openedOutputs, []);
 });
 
+test('Windows auto-selects loopback, preserves manual choices and handles reordered or removed ports', () => {
+  const { midi, state } = createFakeMidi({ outputNames: ['Synth', 'loopMIDI Port', 'FADERDECK'] });
+  const manager = createMidiManager({ midi, platform: 'win32' });
+  assert.equal(manager.autoSelectWindowsOutput().outputIndex, 2);
+  assert.equal(manager.selectedOutputName, 'FADERDECK');
+  manager.selectPorts(0, NO_MIDI_PORT);
+  assert.equal(manager.autoSelectWindowsOutput().outputIndex, 0);
+  state.outputNames = ['loopMIDI Port', 'Synth'];
+  assert.equal(manager.autoSelectWindowsOutput().outputIndex, 1);
+  assert.equal(manager.selectedOutputName, 'Synth');
+  state.outputNames = ['loopMIDI Port'];
+  assert.equal(manager.autoSelectWindowsOutput('missing device').outputIndex, 0);
+  assert.equal(manager.selectedOutputName, 'loopMIDI Port');
+  state.outputNames = [];
+  assert.equal(manager.autoSelectWindowsOutput().outputIndex, NO_MIDI_PORT);
+  assert.equal(manager.hasOutput(), false);
+  state.outputNames = ['Synth', 'loopMIDI Port'];
+  assert.equal(manager.autoSelectWindowsOutput('Synth').outputIndex, 0);
+  manager.shutdown();
+});
+
 test('rolls back partially opened MIDI ports after driver error and permits clean reconnection', () => {
   const { midi, state } = createFakeMidi();
   const manager = createMidiManager({ midi, platform: 'win32' });

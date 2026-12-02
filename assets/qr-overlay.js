@@ -33,6 +33,11 @@
   .fdqr-note{margin:6px 0 0;font-size:12px;line-height:1.5;color:#a9c4c0;text-align:left}
   .fdqr-status{min-height:18px;margin:8px 0 0;font-size:13px;color:#a9c4c0}
   .fdqr-status.ok{color:#2fe0c0;font-weight:700}
+  .fdqr-card [hidden]{display:none!important}
+  .fdqr-midi-guide,.fdqr-midi-connected{margin:12px 0;padding:12px;border:1px solid #2a5b50;border-radius:10px;background:#102b25;text-align:left;font-size:12px;line-height:1.5}
+  .fdqr-midi-guide p{margin:6px 0}
+  .fdqr-midi-guide button,.fdqr-midi-connected button{margin-top:8px}
+  .fdqr-midi-connected select{width:100%;margin-top:8px;padding:8px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
   #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
   #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
   #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
@@ -86,6 +91,7 @@
   .fdqr-auth-tab{min-height:36px;padding:7px 10px;border:1px solid transparent;border-radius:7px;background:transparent;color:#aab2bb;font:600 11px -apple-system,sans-serif}
   .fdqr-auth-tab.active{border-color:rgba(52,211,153,.25);background:rgba(16,185,129,.11);color:#6ee7b7}
   .fdqr-auth-form{display:grid;gap:14px}
+  .fdqr-signup-legal{margin:0;color:#aab2bb;font-size:11px;line-height:1.5}
   .fdqr-access .fdqr-auth-form>label{display:grid;gap:7px;margin:0;color:#aab2bb;font-size:9px;font-weight:750;letter-spacing:.13em}
   .fdqr-access .fdqr-auth-form input:not([type=checkbox]){height:47px;padding:0 13px;border-color:rgba(255,255,255,.09);border-radius:8px;background:#101318;color:#f2f4f6;font:13px -apple-system,sans-serif}
   .fdqr-access .fdqr-auth-form input:not([type=checkbox]):focus{border-color:#10b981;outline:2px solid rgba(16,185,129,.15)}
@@ -121,6 +127,7 @@
   let accountStatusPromise = null;
   let accountStatusPending = false;
   let accountStatusGeneration = 0;
+  let midiPollTimer = null;
 
   function publishAccountStatus(status) {
     renderAccountIndicator(status);
@@ -130,18 +137,15 @@
       return;
     }
     window.dispatchEvent(new CustomEvent('faderdeck:account-status', { detail: status }));
-    if (
-      status?.entitlement?.allowed !== true &&
-      (!modal?.querySelector('.fdqr-access') || modal.dataset.accessBlocked !== 'true')
-    ) {
-      showAccess(
-        status,
-        status ? '' : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
-      );
+    if (status?.entitlement?.allowed !== true && modal) {
+      if (!modal.querySelector('.fdqr-access')) close();
+      else if (modal.dataset.accessAllowed === 'true') showAccess(status);
     }
   }
 
   function close() {
+    if (midiPollTimer !== null) clearTimeout(midiPollTimer);
+    midiPollTimer = null;
     document.removeEventListener('keydown', onKey, true);
     if (modal) {
       modal.remove();
@@ -151,10 +155,6 @@
   function onKey(event) {
     if (event.key === 'Escape') {
       event.stopPropagation();
-      if (modal?.dataset.accessBlocked === 'true') {
-        event.preventDefault();
-        return;
-      }
       close();
     }
   }
@@ -162,7 +162,11 @@
   async function requestJson(url, options = {}) {
     const response = await window.faderDeckApiFetch(url, { cache: 'no-store', ...options });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(data.error || `Falha HTTP ${response.status}`);
+      error.code = data.code;
+      throw error;
+    }
     return data;
   }
 
@@ -235,7 +239,6 @@
           const nextStatus = await requestJson('/api/account/logout', { method: 'POST' });
           setAccountStatus(nextStatus);
           if (modal) close();
-          await showAccess(nextStatus);
         } catch {
           logout.disabled = false;
           let error = indicator.querySelector('.fd-account-error');
@@ -249,11 +252,23 @@
         }
       });
       indicator.appendChild(logout);
+      const manage = document.createElement('button');
+      manage.type = 'button';
+      manage.textContent = 'Conta';
+      manage.addEventListener('click', () => showAccess(status));
+      indicator.appendChild(manage);
     } else {
       const signIn = document.createElement('button');
       signIn.type = 'button';
       signIn.textContent = 'Entrar';
-      signIn.addEventListener('click', () => showAccess(status));
+      signIn.addEventListener('click', () =>
+        showAccess(
+          status,
+          status
+            ? ''
+            : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
+        ),
+      );
       indicator.appendChild(signIn);
     }
   }
@@ -262,12 +277,19 @@
     if (modal) close();
     modal = document.createElement('div');
     modal.className = 'fdqr-backdrop';
-    modal.dataset.accessBlocked = String(status?.entitlement?.allowed !== true);
+    modal.dataset.accessAllowed = String(status?.entitlement?.allowed === true);
     const card = document.createElement('div');
     card.className = 'fdqr-card fdqr-access';
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-labelledby', 'fdqr-access-title');
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'fdqr-x';
+    closeButton.setAttribute('aria-label', 'Fechar');
+    closeButton.textContent = '×';
+    closeButton.addEventListener('click', close);
+    card.appendChild(closeButton);
 
     const identity = document.createElement('section');
     identity.className = 'fdqr-identity';
@@ -431,6 +453,7 @@
       let authMode = 'login';
       let resetStep = 1;
       let resetEmail = '';
+      let confirmationEmail = '';
       const authSwitch = document.createElement('div');
       authSwitch.className = 'fdqr-auth-switch';
       authSwitch.setAttribute('role', 'tablist');
@@ -521,6 +544,22 @@
       });
       confirmPasswordWrap.appendChild(confirmPasswordToggle);
       confirmLabel.append(confirmPasswordWrap);
+      const signupLegal = document.createElement('p');
+      signupLegal.className = 'fdqr-signup-legal';
+      signupLegal.append('Ao criar sua conta, consulte os ');
+      for (const [label, url] of [
+        ['Termos de Uso', 'https://faderdeck.com.br/termos.html'],
+        ['Política de Privacidade', 'https://faderdeck.com.br/privacidade.html'],
+      ]) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = label;
+        if (signupLegal.querySelector('a')) signupLegal.append(' e a ');
+        signupLegal.appendChild(link);
+      }
+      signupLegal.append('.');
 
       const codeLabel = document.createElement('label');
       codeLabel.htmlFor = 'fdqr-reset-code';
@@ -603,6 +642,79 @@
       resetFooter.className = 'fdqr-reset-link';
       resetFooter.type = 'button';
       resetFooter.textContent = 'Voltar para o login';
+      const confirmationActions = document.createElement('div');
+      confirmationActions.className = 'fdqr-access-footer';
+      confirmationActions.hidden = true;
+      const confirmed = document.createElement('button');
+      confirmed.type = 'button';
+      confirmed.textContent = 'Já confirmei / Entrar';
+      const resendConfirmation = document.createElement('button');
+      resendConfirmation.type = 'button';
+      resendConfirmation.textContent = 'Reenviar e-mail';
+      confirmationActions.append(confirmed, resendConfirmation);
+      confirmed.addEventListener('click', () => {
+        confirmationActions.hidden = true;
+        password.focus();
+      });
+      resendConfirmation.addEventListener('click', async () => {
+        resendConfirmation.disabled = true;
+        try {
+          await requestJson('/api/account/signup/resend', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: confirmationEmail }),
+          });
+          message.textContent = `Enviamos um link de confirmação para ${confirmationEmail}. O link é válido por 24 horas — se você pediu mais de um e-mail, clique sempre no mais recente.`;
+          message.classList.remove('fdqr-access-error');
+          message.hidden = false;
+          confirmationActions.hidden = false;
+        } catch (error) {
+          message.textContent = error.message;
+          message.classList.add('fdqr-access-error');
+          message.hidden = false;
+          confirmationActions.hidden = false;
+        } finally {
+          resendConfirmation.disabled = false;
+        }
+      });
+
+      function updateSignupValidation() {
+        if (authMode !== 'signup') return;
+        const text =
+          password.value && password.value.length < 8
+            ? 'A senha precisa ter pelo menos 8 caracteres.'
+            : confirmPassword.value && password.value !== confirmPassword.value
+              ? 'As senhas não coincidem.'
+              : '';
+        confirmPassword.setCustomValidity(
+          confirmPassword.value && password.value !== confirmPassword.value
+            ? 'As senhas não coincidem.'
+            : '',
+        );
+        if (text) {
+          message.textContent = text;
+          message.classList.add('fdqr-access-error');
+          message.hidden = false;
+        } else if (
+          message.textContent === 'As senhas não coincidem.' ||
+          message.textContent === 'A senha precisa ter pelo menos 8 caracteres.'
+        ) {
+          message.textContent = '';
+          message.hidden = true;
+        }
+      }
+      function clearAuthErrorOnInput() {
+        if (message.classList.contains('fdqr-access-error')) {
+          message.textContent = '';
+          message.hidden = true;
+          message.classList.remove('fdqr-access-error');
+          confirmationActions.hidden = true;
+        }
+      }
+      email.addEventListener('input', clearAuthErrorOnInput);
+      password.addEventListener('input', clearAuthErrorOnInput);
+      password.addEventListener('input', updateSignupValidation);
+      confirmPassword.addEventListener('input', updateSignupValidation);
 
       function setResetBusy(busy) {
         login.disabled = busy;
@@ -641,6 +753,7 @@
         password.minLength = signingUp ? 8 : 0;
         password.autocomplete = signingUp ? 'new-password' : 'current-password';
         confirmLabel.hidden = !signingUp;
+        signupLegal.hidden = !signingUp;
         confirmPassword.required = signingUp;
         rememberLabel.hidden = !(!signingUp && !resetting);
         resetLink.hidden = !(!signingUp && !resetting);
@@ -681,10 +794,12 @@
         confirmPassword.setCustomValidity('');
       }
       loginTab.addEventListener('click', () => {
+        confirmationActions.hidden = true;
         authMode = 'login';
         updateAuthMode();
       });
       signupTab.addEventListener('click', () => {
+        confirmationActions.hidden = true;
         authMode = 'signup';
         updateAuthMode();
       });
@@ -746,12 +861,15 @@
         newPassword.label,
         newPasswordConfirm.label,
         login,
+        signupLegal,
         resetActions,
       );
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const signingUp = authMode === 'signup';
         const resetting = authMode === 'reset';
+        const submittedEmail = email.value.trim();
+        confirmationActions.hidden = true;
         message.textContent = '';
         message.hidden = true;
         message.classList.remove('fdqr-access-error');
@@ -841,7 +959,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                email: email.value.trim(),
+                email: submittedEmail,
                 password: password.value,
                 ...(!signingUp ? { remember: remember.checked } : {}),
               }),
@@ -850,11 +968,12 @@
           password.value = '';
           setAccountStatus(accountStatus);
           if (signingUp && accountStatus.confirmation_required) {
+            confirmationEmail = submittedEmail;
             authMode = 'login';
             updateAuthMode({ clearMessage: false });
-            message.textContent =
-              'Enviamos um link para o seu e-mail. Verifique sua caixa de entrada (e spam) para continuar.';
+            message.textContent = `Enviamos um link de confirmação para ${confirmationEmail}. O link é válido por 24 horas — se você pediu mais de um e-mail, clique sempre no mais recente.`;
             message.hidden = false;
+            confirmationActions.hidden = false;
             return;
           }
           if (accountStatus.entitlement?.allowed === true) {
@@ -864,7 +983,7 @@
             showAccess(accountStatus);
           }
         } catch (error) {
-          if (signingUp) {
+          if (signingUp && error.code === 'TRIAL_ACTIVATION_FAILED') {
             const latestStatus = await getAccountStatus(true);
             if (latestStatus?.session?.authenticated) {
               setAccountStatus(latestStatus);
@@ -872,10 +991,27 @@
               return;
             }
           }
-          message.textContent = translateAccountError(error.message, resetting);
+          if (signingUp && error.code === 'USER_ALREADY_EXISTS') {
+            authMode = 'login';
+            updateAuthMode({ clearMessage: false });
+            password.focus();
+          }
+          message.textContent =
+            signingUp && error instanceof TypeError
+              ? 'Sem conexão com a internet para criar sua conta. Verifique sua rede e tente novamente.'
+              : translateAccountError(error.message, resetting);
           message.classList.add('fdqr-access-error');
           message.classList.remove('fdqr-access-success');
           message.hidden = false;
+          if (!signingUp && !resetting && error.code === 'EMAIL_NOT_CONFIRMED') {
+            confirmationEmail = submittedEmail;
+            const resendButton = document.createElement('button');
+            resendButton.type = 'button';
+            resendButton.className = 'fdqr-reset-link';
+            resendButton.textContent = 'Reenviar e-mail de confirmação';
+            resendButton.addEventListener('click', () => resendConfirmation.click());
+            message.append(' ', resendButton);
+          }
           login.disabled = false;
         } finally {
           if (resetting) setResetBusy(false);
@@ -889,7 +1025,7 @@
       purchaseLink.rel = 'noopener noreferrer';
       purchaseLink.textContent = 'Comprar uma licença';
       footer.append(resetLink, purchaseLink);
-      accountPanel.append(authSwitch, form, footer, signupFooter, resetFooter);
+      accountPanel.append(authSwitch, form, confirmationActions, footer, signupFooter, resetFooter);
     }
 
     if (status?.session?.authenticated && status.trial_available) {
@@ -1107,22 +1243,12 @@
   }
 
   async function open() {
-    if (modal || opening) return;
+    if (opening) return;
+    if (modal?.querySelector('.fdqr-access')) close();
+    else if (modal) return;
     opening = true;
     try {
       const account = await getAccountStatus(true);
-      if (account?.app_outdated === true) return;
-      if (account?.entitlement?.allowed !== true) {
-        if (!modal) {
-          showAccess(
-            account,
-            account
-              ? ''
-              : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
-          );
-        }
-        return;
-      }
       renderAccountIndicator(account);
 
       modal = document.createElement('div');
@@ -1131,12 +1257,23 @@
       modal.innerHTML =
         '<div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">' +
         '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
-        '<h2>Conectar o celular</h2>' +
+        '<h2>Conectar celular &amp; Saída MIDI</h2>' +
         '<p class="fdqr-sub">Com o celular no mesmo Wi-Fi, aponte a câmera para o QR.</p>' +
+        '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
+        '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
+        '<button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>' +
+        "<p>Passo 2: No loopMIDI, clique no botão '+' para criar uma porta (ex.: FaderDeck) e deixe o programa aberto.</p>" +
+        '<p>Procurando a porta automaticamente…</p></div>' +
+        '<div class="fdqr-midi-connected" hidden><span data-midi-name></span> ' +
+        '<button class="fdqr-act sec" type="button" data-change-midi hidden>Trocar porta</button>' +
+        '<div data-midi-choice hidden><label>Saída MIDI <select data-midi-select></select></label> ' +
+        '<button class="fdqr-act" type="button" data-apply-midi>Aplicar</button></div></div>' +
+        '<div data-pairing hidden>' +
         '<div class="fdqr-qr">Carregando…</div>' +
         '<code class="fdqr-url"></code>' +
-        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button><button class="fdqr-act sec" type="button" data-close>Fechar</button></div>' +
-        '<p class="fdqr-note"></p><p class="fdqr-status" role="status"></p></div>';
+        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button></div>' +
+        '<p class="fdqr-note"></p></div><p class="fdqr-status" role="status"></p>' +
+        '<button class="fdqr-act sec" type="button" data-close>Fechar</button></div>';
       document.body.appendChild(modal);
       document.addEventListener('keydown', onKey, true);
       modal.addEventListener('click', (event) => {
@@ -1146,6 +1283,12 @@
       modal.querySelector('[data-close]').addEventListener('click', close);
 
       const statusEl = modal.querySelector('.fdqr-status');
+      const pairingEl = modal.querySelector('[data-pairing]');
+      const isWindows = window.faderDeckMidi?.platform === 'win32';
+      const guide = modal.querySelector('.fdqr-midi-guide');
+      const connected = modal.querySelector('.fdqr-midi-connected');
+      let outputReady = !isWindows;
+      const canPair = account?.entitlement?.allowed === true && account?.app_outdated !== true;
       let pairing = null;
       modal.querySelector('[data-copy]').addEventListener('click', async () => {
         if (!pairing) return;
@@ -1157,26 +1300,106 @@
         }
       });
 
-      try {
-        const response = await window.faderDeckApiFetch('/api/pairing', { cache: 'no-store' });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        pairing = await response.json();
-        if (modal !== qrModal) return;
-        modal.querySelector('.fdqr-qr').innerHTML =
-          '<img alt="QR para conectar o celular" src="' + esc(pairing.qr) + '">';
-        modal.querySelector('.fdqr-url').textContent = pairing.url;
-        const ips =
-          (pairing.addresses || []).map((a) => a.address + ' (' + a.interface + ')').join(' · ') ||
-          pairing.ip;
-        modal.querySelector('.fdqr-note').innerHTML =
-          '<strong>IPs deste computador:</strong> ' +
-          esc(ips) +
-          '<br>Use uma rede confiável: a conexão local não é criptografada. Se não conectar, confira o mesmo Wi-Fi.';
-      } catch {
-        if (modal !== qrModal) return;
-        qrModal.querySelector('.fdqr-qr').textContent =
-          'Não foi possível carregar o QR. Verifique a conexão com a ponte e tente novamente.';
-        return;
+      function updatePairingVisibility() {
+        pairingEl.hidden = !outputReady || !canPair;
+        if (!canPair)
+          statusEl.textContent =
+            'Para ativar o pareamento e o MIDI, entre ou verifique sua licença no indicador de conta.';
+        else statusEl.textContent = '';
+      }
+
+      updatePairingVisibility();
+
+      async function loadPairing() {
+        try {
+          pairing = await requestJson('/api/pairing');
+          if (modal !== qrModal) return;
+          modal.querySelector('.fdqr-qr').innerHTML =
+            '<img alt="QR para conectar o celular" src="' + esc(pairing.qr) + '">';
+          modal.querySelector('.fdqr-url').textContent = pairing.url;
+          const ips =
+            (pairing.addresses || [])
+              .map((a) => a.address + ' (' + a.interface + ')')
+              .join(' · ') || pairing.ip;
+          modal.querySelector('.fdqr-note').innerHTML =
+            '<strong>IPs deste computador:</strong> ' +
+            esc(ips) +
+            '<br>Use uma rede confiável: a conexão local não é criptografada. Se não conectar, confira o mesmo Wi-Fi.';
+        } catch (error) {
+          if (modal !== qrModal) return;
+          qrModal.querySelector('.fdqr-qr').textContent =
+            'Não foi possível carregar o QR. Verifique a conexão com a ponte e tente novamente.';
+          console.warn('Não foi possível carregar o pareamento:', error);
+        }
+      }
+      if (canPair) void loadPairing();
+
+      if (isWindows) {
+        const select = modal.querySelector('[data-midi-select]');
+        const change = modal.querySelector('[data-change-midi]');
+        const choice = modal.querySelector('[data-midi-choice]');
+        let refreshGeneration = 0;
+        async function refreshMidi() {
+          const generation = ++refreshGeneration;
+          if (midiPollTimer !== null) clearTimeout(midiPollTimer);
+          midiPollTimer = null;
+          try {
+            const ports = await window.faderDeckMidi.status();
+            if (modal !== qrModal || generation !== refreshGeneration) return;
+            outputReady = Boolean(ports.outputName);
+            guide.hidden = outputReady;
+            connected.hidden = !outputReady && ports.outputs.length === 0;
+            if (!connected.hidden) {
+              qrModal.querySelector('[data-midi-name]').textContent = outputReady
+                ? `Saída MIDI conectada: ${ports.outputName}`
+                : 'Você também pode selecionar outra saída MIDI.';
+              const previousChoice = choice.hidden ? '' : select.value;
+              select.replaceChildren();
+              for (const port of ports.outputs) {
+                const option = document.createElement('option');
+                option.value = port.name;
+                option.textContent = port.name;
+                option.selected = previousChoice
+                  ? port.name === previousChoice
+                  : port.index === ports.outputIndex;
+                select.appendChild(option);
+              }
+              change.hidden = ports.outputs.length < (outputReady ? 2 : 1);
+              change.textContent = outputReady ? 'Trocar porta' : 'Escolher porta';
+            }
+            updatePairingVisibility();
+          } catch (error) {
+            if (modal !== qrModal || generation !== refreshGeneration) return;
+            outputReady = false;
+            guide.hidden = false;
+            connected.hidden = true;
+            updatePairingVisibility();
+            statusEl.textContent = `Não foi possível consultar as portas MIDI: ${error.message}`;
+          }
+          if (!outputReady && modal === qrModal) midiPollTimer = setTimeout(refreshMidi, 1500);
+        }
+        qrModal.querySelector('[data-loopmidi]').addEventListener('click', async () => {
+          try {
+            await window.faderDeckMidi.openLoopMidi();
+          } catch (error) {
+            statusEl.textContent = `Não foi possível abrir o site do loopMIDI: ${error.message}`;
+          }
+        });
+        change.addEventListener('click', () => {
+          choice.hidden = !choice.hidden;
+        });
+        qrModal.querySelector('[data-apply-midi]').addEventListener('click', async () => {
+          try {
+            await window.faderDeckMidi.selectOutput(select.value);
+            if (modal !== qrModal) return;
+            choice.hidden = true;
+            void refreshMidi();
+          } catch (error) {
+            if (modal === qrModal)
+              statusEl.textContent = `Não foi possível selecionar a saída MIDI: ${error.message}`;
+          }
+        });
+        await refreshMidi();
       }
     } finally {
       opening = false;
@@ -1257,14 +1480,17 @@
   ensureButton();
 
   window.__fdShowQr = open;
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (!event.target.closest('.midi-status-pill')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      open();
+    },
+    true,
+  );
   window.__fdGetAccountStatus = getAccountStatus;
   window.__fdAccountOverlayBusy = () => opening || !!modal;
-  getAccountStatus().then((status) => {
-    if (!modal && status?.app_outdated !== true && status?.entitlement?.allowed !== true) {
-      showAccess(
-        status,
-        status ? '' : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
-      );
-    }
-  });
+  getAccountStatus();
 })();

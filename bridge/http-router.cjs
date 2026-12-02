@@ -41,6 +41,76 @@ function sendRateLimit(response, result) {
   });
 }
 
+function signupErrorResponse(error) {
+  const code = typeof error?.code === 'string' ? error.code.toLowerCase() : '';
+  const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
+  const status = Number.isInteger(error?.status) ? error.status : null;
+  if (code === 'user_already_exists' || /already registered|user already exists/.test(message)) {
+    return {
+      status: 409,
+      code: 'USER_ALREADY_EXISTS',
+      error: 'Este e-mail já possui uma conta cadastrada. Use a aba Entrar para acessar.',
+    };
+  }
+  if (
+    status === 429 ||
+    code === 'over_email_send_rate_limit' ||
+    /rate limit|error sending.*email|error sending.*mail/.test(message)
+  ) {
+    return {
+      status: status === 429 ? 429 : 502,
+      code: 'EMAIL_SEND_FAILED',
+      error:
+        'Não foi possível enviar o e-mail de confirmação agora. Aguarde alguns instantes e tente novamente.',
+    };
+  }
+  if (code === 'weak_password' || /weak password|password should be/.test(message)) {
+    return {
+      status: 400,
+      code: 'WEAK_PASSWORD',
+      error: 'A senha não atende aos requisitos de segurança. Use pelo menos 8 caracteres.',
+    };
+  }
+  if (code === 'email_address_invalid' || /invalid email|email address.*invalid/.test(message)) {
+    return { status: 400, code: 'INVALID_EMAIL', error: 'Informe um endereço de e-mail válido.' };
+  }
+  if (isNetworkFailure(error) || error?.name === 'AuthRetryableFetchError') {
+    return {
+      status: 503,
+      code: 'AUTH_NETWORK_ERROR',
+      error:
+        'Sem conexão com a internet para criar sua conta. Verifique sua rede e tente novamente.',
+    };
+  }
+  return {
+    status: status && status >= 400 && status < 500 ? 400 : 502,
+    code: 'SIGNUP_FAILED',
+    error:
+      'Não foi possível concluir o cadastro. Tente novamente ou entre em contato com o suporte.',
+  };
+}
+
+function logSignupError(error) {
+  const code =
+    typeof error?.code === 'string' && /^[a-z0-9_]{1,80}$/i.test(error.code)
+      ? error.code
+      : 'unknown';
+  const name =
+    typeof error?.name === 'string' && /^[a-z0-9_]{1,80}$/i.test(error.name) ? error.name : 'Error';
+  const message = typeof error?.message === 'string' ? error.message : '';
+  const diagnostic = /database error saving new user/i.test(message)
+    ? 'Database error saving new user'
+    : /error sending.*(?:email|mail)/i.test(message)
+      ? 'Error sending confirmation email'
+      : null;
+  console.error('Falha no Supabase Auth:', {
+    code,
+    name,
+    status: error?.status ?? null,
+    diagnostic,
+  });
+}
+
 function readBody(request) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -174,6 +244,7 @@ function createHttpHandler({
   setLayout,
   setLayoutInitialized,
   getMidiManager,
+  onPortsSelected = async () => {},
   getConnectionStatus,
   networkAddress,
   networkAddresses,
@@ -400,6 +471,7 @@ function createHttpHandler({
       if (
         pathname === '/api/account/login' ||
         pathname === '/api/account/signup' ||
+        pathname === '/api/account/signup/resend' ||
         pathname === '/api/account/reset-password' ||
         pathname === '/api/account/password-reset' ||
         pathname === '/api/account/reset-password/verify' ||
@@ -604,17 +676,30 @@ function createHttpHandler({
                 const failure = loginLimiter.fail(address);
                 if (!failure.allowed) return sendRateLimit(response, failure);
               }
+              const code = typeof error.code === 'string' ? error.code.toLowerCase() : '';
+              const unconfirmed =
+                code === 'email_not_confirmed' ||
+                /^email not confirmed$/i.test(error.message || '');
+              const invalidCredentials = code === 'invalid_credentials';
               const isAuthError =
                 Number.isInteger(error.status) && error.status >= 400 && error.status < 500;
               if (!isAuthError) console.error('Não foi possível consultar a autenticação.');
               return sendJson(response, error.status === 429 ? 429 : isAuthError ? 401 : 502, {
-                code: 'AUTHENTICATION_FAILED',
+                code: unconfirmed
+                  ? 'EMAIL_NOT_CONFIRMED'
+                  : invalidCredentials
+                    ? 'INVALID_CREDENTIALS'
+                    : 'AUTHENTICATION_FAILED',
                 error:
                   error.status === 429
                     ? 'Muitas tentativas. Aguarde antes de tentar novamente.'
-                    : isAuthError
-                      ? 'Não foi possível autenticar com esse e-mail e senha.'
-                      : 'Não foi possível conectar ao serviço de autenticação. Tente novamente.',
+                    : unconfirmed
+                      ? 'Seu e-mail ainda não foi confirmado. Abra o e-mail mais recente enviado pelo FaderDeck e clique no link de ativação.'
+                      : invalidCredentials
+                        ? 'E-mail ou senha incorretos. Verifique os dados e tente novamente.'
+                        : isAuthError
+                          ? 'Não foi possível autenticar sua conta. Tente novamente.'
+                          : 'Não foi possível conectar ao serviço de autenticação. Tente novamente.',
               });
             }
             let status;
@@ -664,6 +749,12 @@ function createHttpHandler({
           ) {
             return sendJson(response, 400, { error: 'E-mail e senha são obrigatórios.' });
           }
+          if (body.password.length < 8) {
+            return sendJson(response, 400, {
+              code: 'WEAK_PASSWORD',
+              error: 'A senha precisa ter pelo menos 8 caracteres.',
+            });
+          }
 
           let signup;
           try {
@@ -672,13 +763,9 @@ function createHttpHandler({
               body.password,
             );
           } catch (error) {
-            return sendJson(response, error.status === 429 ? 429 : 400, {
-              code: 'SIGNUP_FAILED',
-              error:
-                error.status === 429
-                  ? 'Muitas tentativas. Aguarde antes de tentar novamente.'
-                  : 'Não foi possível criar a conta. Verifique os dados e tente novamente.',
-            });
+            logSignupError(error);
+            const result = signupErrorResponse(error);
+            return sendJson(response, result.status, { code: result.code, error: result.error });
           }
 
           if (signup?.session) {
@@ -695,13 +782,37 @@ function createHttpHandler({
             }
           }
 
-          const status = await getAccountStatus();
+          const status = signup?.session
+            ? await getAccountStatus()
+            : {
+                session: { authenticated: false, email: null },
+                entitlement: safeEntitlement(null),
+                supabase_configured: true,
+                trial_available: false,
+              };
           return sendJson(response, 200, {
             ...status,
             confirmation_required: !signup?.session,
             message: signup?.session
               ? null
               : 'Enviamos um link de confirmação para o seu e-mail. Confirme o cadastro antes de entrar.',
+          });
+        }
+
+        if (pathname === '/api/account/signup/resend') {
+          const body = await readBody(request);
+          if (!body || typeof body.email !== 'string' || !body.email.trim()) {
+            return sendJson(response, 400, { error: 'Informe um e-mail válido.' });
+          }
+          try {
+            await supabaseClient.resendSignupConfirmation(body.email.trim());
+          } catch (error) {
+            logSignupError(error);
+            const result = signupErrorResponse(error);
+            return sendJson(response, result.status, { code: result.code, error: result.error });
+          }
+          return sendJson(response, 200, {
+            message: 'Se o cadastro estiver pendente, enviaremos um novo link de confirmação.',
           });
         }
 
@@ -865,6 +976,8 @@ function createHttpHandler({
       }
       if (request.method === 'GET' && pathname === '/api/ports') {
         const midiManager = getMidiManager();
+        if (!midiManager)
+          return sendJson(response, 503, { error: 'A ponte MIDI ainda não está disponível.' });
         const ports = midiManager.listPorts();
         return sendJson(response, 200, {
           ...ports,
@@ -913,7 +1026,10 @@ function createHttpHandler({
         const body = await readBody(request);
         if (!(await requireEntitlement(response))) return;
         const midiManager = getMidiManager();
+        if (!midiManager)
+          return sendJson(response, 503, { error: 'A ponte MIDI ainda não está disponível.' });
         const selected = midiManager.selectPorts(Number(body.outputIndex), Number(body.inputIndex));
+        await onPortsSelected();
         const ports = midiManager.listPorts();
         return sendJson(response, 200, {
           ...selected,

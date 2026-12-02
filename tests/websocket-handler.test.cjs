@@ -173,6 +173,39 @@ test('sends MIDI before broadcasting the updated control to other clients and re
   assert.equal(newcomer.sent[1].layout.pages[0].controls[0].value, 0.5);
 });
 
+test('preserves hidden pad MIDI note-on and note-off handling', async () => {
+  const fixture = createFixture();
+  const sender = fixture.connect();
+  sender.message({
+    type: 'layout',
+    layout: {
+      pages: [{ id: 'page', controls: [{ id: 'pad', kind: 'pad', active: false }] }],
+    },
+  });
+  sender.message({
+    type: 'midi',
+    sourceId: 'legacy',
+    data: [0x90, 36, 100],
+    control: { id: 'pad', active: true },
+  });
+  sender.message({
+    type: 'midi',
+    sourceId: 'legacy',
+    data: [0x80, 36, 0],
+    control: { id: 'pad', active: false },
+  });
+  await new Promise(setImmediate);
+  assert.deepEqual(fixture.midiMessages, [
+    [0x90, 36, 100],
+    [0x80, 36, 0],
+  ]);
+  assert.deepEqual(
+    fixture.broadcasts.slice(-2).map(({ message }) => message.controls),
+    [[{ id: 'pad', active: true }], [{ id: 'pad', active: false }]],
+  );
+  assert.equal(fixture.layout.pages[0].controls[0].active, false);
+});
+
 test('clears the seed owner on disconnect so a reconnect can initialize layout', () => {
   const fixture = createFixture();
   const first = fixture.connect();

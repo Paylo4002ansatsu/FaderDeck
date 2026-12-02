@@ -63,6 +63,14 @@
   padding-top: 60px;
 }
 
+.stage-mode .empty-panel {
+  display: flex;
+}
+
+.stage-mode .empty-panel button {
+  display: none;
+}
+
 .stage-mode button.stage-exit-handle {
   z-index: 2147483000 !important;
   top: calc(env(safe-area-inset-top, 0px) + 8px) !important;

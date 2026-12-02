@@ -16,7 +16,7 @@ Transforme seu celular ou tablet em um controlador MIDI tátil por Wi-Fi local, 
 ## Recursos
 
 - **MIDI por Wi-Fi local:** conecte pelo QR Code usando HTTP e WebSocket, sem precisar de internet para a comunicação entre os dispositivos.
-- **Sincronia em tempo real:** mova faders e pads no celular ou no computador; o retorno da DAW depende da configuração de entrada MIDI.
+- **Sincronia em tempo real:** mova faders no celular ou no computador; o retorno da DAW depende da configuração de entrada MIDI.
 - **Edição e Palco:** organize os faders em uma grade sem sobreposição, personalize cores e controles MIDI e mantenha a mesma ordem no palco.
 - **Porta MIDI:** criada automaticamente no macOS; no Windows, conecte o FaderDeck a uma porta criada no loopMIDI.
 - **Teste e licença:** 7 dias de avaliação por máquina, acesso com e-mail e senha e recuperação de senha por código enviado por e-mail.
@@ -45,7 +45,10 @@ Para importar um painel e código de pareamento de uma ponte antiga, abra o menu
 
 Para espelhar mudanças da DAW, configure também a entrada MIDI no FaderDeck e o envio de retorno na DAW. Veja o [guia visual para Windows](https://faderdeck.com.br/guia-midi-windows.html) para ChurchDAW e Kontakt.
 
-No celular ou tablet, use a Grade para tocar faders e pads e o Palco para exibir somente os faders. A edição e as configurações ficam no computador; a opção de tela cheia depende do suporte do navegador.
+No celular ou tablet, use a Grade ou o Palco para tocar faders. A edição e as configurações ficam no computador; a opção de tela cheia depende do suporte do navegador.
+
+Os pads estão temporariamente ocultos na interface. Layouts e presets existentes
+com pads continuam compatíveis e preservam esses controles ao salvar ou exportar.
 
 > **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet. Após validação online, o acesso offline dura até 24 horas no teste e 15 dias na licença, respeitando a expiração do acesso.
 

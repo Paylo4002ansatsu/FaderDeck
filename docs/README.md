@@ -48,6 +48,11 @@ Vercel anterior durante a transição. O segredo opcional `FADERDECK_WEB_URL`
 adiciona uma origem HTTPS autorizada; o retorno de produção permanece no domínio
 principal.
 
+Links de confirmação e demais OTPs de e-mail compartilham a expiração de
+24 horas (`auth.email.otp_expiry` / `mailer_otp_exp` no Supabase Auth). Um
+reenvio substitui o link anterior. No portal, links expirados oferecem reenvio
+de confirmação; para recuperação de senha, solicite um novo código no app.
+
 `INFINITEPAY_API_KEY` e `INFINITEPAY_HANDLE` são secrets somente das Edge
 Functions Supabase. Configure-os pelo Supabase CLI (`supabase secrets set`);
 não os adicione ao `.env` do site, às variáveis `VITE_`, ao renderer Electron ou

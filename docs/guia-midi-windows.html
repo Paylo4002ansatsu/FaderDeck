@@ -292,27 +292,19 @@
           <span class="step-number" aria-hidden="true">05</span>
           <div>
             <div class="section-kicker">Configurar saída</div>
-            <h2 id="faderdeck-title">Selecione FaderDeck na administração MIDI</h2>
+            <h2 id="faderdeck-title">Conecte a saída MIDI e o celular</h2>
           </div>
         </div>
         <ol>
           <li>Abra o aplicativo desktop FaderDeck.</li>
+          <li>Abra <strong>Conectar celular</strong> no aplicativo.</li>
           <li>
-            No ícone do FaderDeck na bandeja do Windows, escolha
-            <strong>Portas MIDI e administração…</strong>. Esse item abre a rota administrativa
-            local usando a porta ativa do aplicativo.
+            O FaderDeck procura e seleciona automaticamente a porta FaderDeck ou loopMIDI. Se ela
+            ainda não existir, siga os dois passos exibidos e mantenha o loopMIDI aberto.
           </li>
           <li>
-            Se precisar abrir o endereço manualmente, o padrão é
-            <code>http://127.0.0.1:8787/bridge</code>. Se a porta 8787 estiver ocupada, o FaderDeck
-            escolhe outra porta livre; use o endereço exibido pelo app ou o item do menu em vez de
-            presumir que continuará em 8787.
-          </li>
-          <li>Em <strong>Saída MIDI para a DAW</strong>, selecione <strong>FaderDeck</strong>.</li>
-          <li>
-            Clique em <strong>Aplicar portas MIDI</strong> e confirme a mensagem de sucesso. A
-            entrada MIDI opcional é para MIDI Learn de um controlador externo; ela não substitui a
-            seleção da saída.
+            Confira <strong>Saída MIDI conectada</strong>. Se houver mais de uma saída, use
+            <strong>Trocar porta</strong>. Com uma conta e licença ou teste válidos, escaneie o QR.
           </li>
         </ol>
         <figure>
@@ -329,26 +321,19 @@
               <div class="mock-app-body">
                 <div class="admin-fields">
                   <div class="admin-field">
-                    <span class="admin-label">Saída MIDI para a DAW</span>
+                    <span class="admin-label">Saída MIDI conectada</span>
                     <div class="admin-select">
                       <strong>FaderDeck</strong><span aria-hidden="true">⌄</span>
                     </div>
                   </div>
-                  <div class="admin-field">
-                    <span class="admin-label">Entrada MIDI para MIDI Learn (opcional)</span>
-                    <div class="admin-select">
-                      <span>Nenhuma entrada selecionada</span><span aria-hidden="true">⌄</span>
-                    </div>
-                  </div>
-                  <div><span class="admin-button">Aplicar portas MIDI</span></div>
+                  <div><span class="admin-button">Trocar porta</span></div>
                 </div>
               </div>
             </div>
           </div>
           <figcaption>
-            <strong>Figura 06.</strong> Esquema, não captura de tela. Os rótulos e a função dos
-            controles correspondem à tela administrativa atual; a aparência pode variar ligeiramente
-            conforme o sistema.
+            <strong>Figura 06.</strong> Esquema, não captura de tela. A indicação da saída
+            conectada e a opção de troca são ilustrativas.
           </figcaption>
         </figure>
         <div class="callout">
@@ -490,8 +475,8 @@
           <summary>A porta FaderDeck não aparece na DAW</summary>
           <p>
             Confirme que o loopMIDI está aberto e que a porta chamada FaderDeck aparece na lista do
-            próprio loopMIDI. Feche e reabra a DAW depois de criar a porta. No FaderDeck, volte à
-            administração e clique em Aplicar portas MIDI.
+            próprio loopMIDI. Feche e reabra a DAW depois de criar a porta. No FaderDeck, abra
+            Conectar celular e confira a saída MIDI conectada.
           </p>
         </details>
         <details>
@@ -504,8 +489,8 @@
         <details>
           <summary>O fader aparece no FaderDeck, mas o parâmetro da DAW não se move</summary>
           <p>
-            Confira se a saída do FaderDeck está selecionada como FaderDeck e se você clicou Aplicar
-            portas MIDI. Na DAW, habilite a entrada correta, use o modo Learn/Mapping e mova o fader
+            Confira se a saída MIDI conectada no FaderDeck corresponde à porta do loopMIDI.
+            Na DAW, habilite a entrada correta, use o modo Learn/Mapping e mova o fader
             depois de selecionar o parâmetro. Confirme que o controle usa uma mensagem MIDI
             compatível, como CC.
           </p>

@@ -81,7 +81,7 @@ test('guide documents verified Windows setup and all requested DAWs without inve
   for (const requiredText of [
     'New port-name',
     'FaderDeck',
-    'Aplicar portas MIDI',
+    'Saída MIDI conectada',
     'ChurchDAW',
     'Kontakt',
     'Sistema → Áudio e MIDI',

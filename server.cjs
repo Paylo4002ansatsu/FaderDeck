@@ -16,6 +16,7 @@ const supabaseClient = require('./bridge/supabase-client.cjs');
 const { createUpdateChecker } = require('./bridge/update-checker.cjs');
 const { updatesFromMidi } = require('./bridge/control-state.cjs');
 const { createAttemptLimiter, createLoginAttemptLimiter } = require('./bridge/rate-limiter.cjs');
+const { createAtomicFileWriter, createSerialQueue } = require('./server-utils.cjs');
 
 const configuredPort = Number(process.env.FADER_BRIDGE_PORT);
 const BASE_PORT =
@@ -49,6 +50,8 @@ let initialized = false;
 let shutdownPromise = null;
 let entitlementRefreshTimer = null;
 let operationalActivation = null;
+let preferredMidiOutput = '';
+let writeMidiPreference = null;
 let secureStorage;
 if (process.versions.electron) {
   const safeStorage = require('electron').safeStorage;
@@ -96,9 +99,53 @@ function initialize() {
   layoutPersistence.initializeWriter();
   layout = layoutPersistence.load(layout);
   layoutInitialized = layout.pages.length > 0;
+  if (process.platform === 'win32') {
+    const preferencePath = path.join(DATA_DIR, 'midi-output.json');
+    writeMidiPreference = createAtomicFileWriter(preferencePath);
+    try {
+      const saved = JSON.parse(fs.readFileSync(preferencePath, 'utf8'));
+      if (typeof saved.outputName !== 'string') throw new Error('Preferência MIDI inválida.');
+      preferredMidiOutput = saved.outputName;
+    } catch (error) {
+      if (error.code !== 'ENOENT')
+        console.warn('Não foi possível carregar a saída MIDI salva:', error.message);
+    }
+  }
 
   initialized = true;
 }
+
+function initializeMidiManager() {
+  if (midiManager) return;
+  midi = require('@julusian/midi');
+  midiManager = createMidiManager({ midi, platform: process.platform, broadcast: onMidiInput });
+}
+
+async function saveMidiOutputPreference(name) {
+  if (process.platform !== 'win32' || !name || name === preferredMidiOutput) return;
+  await writeMidiPreference(JSON.stringify({ outputName: name }));
+  preferredMidiOutput = name;
+}
+
+const windowsMidiOperation = createSerialQueue(async (outputName) => {
+  if (process.platform !== 'win32') throw new Error('Configuração disponível apenas no Windows.');
+  initializeMidiManager();
+  if (outputName !== undefined) {
+    if (typeof outputName !== 'string' || !outputName)
+      throw new Error('Selecione uma saída MIDI válida.');
+    const ports = midiManager.listPorts();
+    if (ports.warning) throw new Error(ports.warning);
+    const port = ports.outputs.find((item) => item.name === outputName);
+    if (!port) throw new Error('A saída MIDI selecionada não está mais disponível.');
+    const inputIndex = ports.inputs.some((item) => item.index === midiManager.selectedInputIndex)
+      ? midiManager.selectedInputIndex
+      : -1;
+    midiManager.selectPorts(port.index, inputIndex);
+  }
+  const result = midiManager.autoSelectWindowsOutput(preferredMidiOutput);
+  await saveMidiOutputPreference(midiManager.selectedOutputName);
+  return { ...result, outputName: midiManager.selectedOutputName };
+});
 
 async function activateOperationalBridge({ onlineOnly = false } = {}) {
   if (operationalActivation) return operationalActivation;
@@ -116,8 +163,7 @@ async function startOperationalBridge({ onlineOnly }) {
   if (entitlement?.allowed !== true) return false;
 
   try {
-    midi = require('@julusian/midi');
-    midiManager = createMidiManager({ midi, platform: process.platform, broadcast: onMidiInput });
+    initializeMidiManager();
     if (process.platform === 'darwin') {
       try {
         if (midiManager.initializeVirtualOutput())
@@ -165,8 +211,10 @@ async function startOperationalBridge({ onlineOnly }) {
   } catch (error) {
     connectionManager.terminateAll();
     connectionManager = null;
-    midiManager.shutdown();
-    midiManager = null;
+    if (process.platform !== 'win32') {
+      midiManager.shutdown();
+      midiManager = null;
+    }
     throw error;
   }
   console.log(`Acesso validado; ponte MIDI/WebSocket ativa (LAN ${LAN_PORT}).`);
@@ -229,6 +277,10 @@ const httpHandler = createHttpHandler({
     layoutInitialized = value;
   },
   getMidiManager: () => midiManager,
+  onPortsSelected: async () => {
+    if (process.platform === 'win32')
+      await saveMidiOutputPreference(midiManager.selectedOutputName);
+  },
   getConnectionStatus: () => connectionManager?.getStatus() ?? { remoteClients: 0 },
   networkAddress,
   networkAddresses,
@@ -304,6 +356,13 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
   if (server.listening) return PORT;
   if (currentVersion !== undefined) updateChecker = createUpdateChecker({ currentVersion });
   initialize();
+  if (process.platform === 'win32') {
+    try {
+      await windowsMidiOperation();
+    } catch (error) {
+      console.warn('Não foi possível configurar a saída MIDI automaticamente:', error.message);
+    }
+  }
   const firstPort =
     Number.isInteger(startPort) && startPort >= 0 && startPort <= 65535 ? startPort : BASE_PORT;
   PORT = await listenWithFallback(server, firstPort, HOST);
@@ -315,8 +374,10 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
       } else if (connectionManager) {
         connectionManager.terminateAll();
         connectionManager = null;
-        midiManager?.shutdown();
-        midiManager = null;
+        if (process.platform !== 'win32') {
+          midiManager?.shutdown();
+          midiManager = null;
+        }
         await closeServer(lanServer);
       }
     } catch {
@@ -324,8 +385,10 @@ async function start(startPort = BASE_PORT, { currentVersion } = {}) {
       if (connectionManager) {
         connectionManager.terminateAll();
         connectionManager = null;
-        midiManager?.shutdown();
-        midiManager = null;
+        if (process.platform !== 'win32') {
+          midiManager?.shutdown();
+          midiManager = null;
+        }
         await closeServer(lanServer);
       }
     }
@@ -409,4 +472,6 @@ module.exports = {
   isOperational: () => Boolean(connectionManager && lanServer.listening),
   setAppVersion: (version) => supabaseClient.setAppVersion(version),
   getUpdateStatus: () => updateChecker.checkForUpdate(),
+  getWindowsMidiPorts: () => windowsMidiOperation(),
+  selectWindowsMidiOutput: (name) => windowsMidiOperation(name),
 };

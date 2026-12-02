@@ -97,6 +97,40 @@ test('blocks login after five failures without calling Supabase again until expi
   assert.equal(calls, 6);
 });
 
+test('login distinguishes unconfirmed email, invalid credentials and other auth errors', async (t) => {
+  let authError;
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      async signInWithEmailAndPassword() {
+        throw authError;
+      },
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const body = { email: 'user@example.invalid', password: 'password' };
+  for (const [code, message, expectedCode, expectedMessage] of [
+    [
+      'email_not_confirmed',
+      'Email not confirmed',
+      'EMAIL_NOT_CONFIRMED',
+      /ainda não foi confirmado/,
+    ],
+    [
+      'invalid_credentials',
+      'Invalid login credentials',
+      'INVALID_CREDENTIALS',
+      /E-mail ou senha incorretos/,
+    ],
+    ['other', 'Other auth error', 'AUTHENTICATION_FAILED', /Não foi possível autenticar sua conta/],
+  ]) {
+    authError = Object.assign(new Error(message), { code, status: 400 });
+    const result = await request(fixture, '/api/account/login', body, 'POST');
+    assert.equal(result.body.code, expectedCode);
+    assert.match(result.body.error, expectedMessage);
+  }
+});
+
 function request(fixture, url, body, method = 'GET', headers = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -828,6 +862,148 @@ test('signup asks users to confirm email when Supabase returns no session', asyn
     'Enviamos um link de confirmação para o seu e-mail. Confirme o cadastro antes de entrar.',
   );
   assert.deepEqual(calls, []);
+});
+
+test('signup confirms account creation even when a session lookup is unavailable', async (t) => {
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => {
+        throw new Error('network unavailable after signup');
+      },
+      signUpWithEmailAndPassword: async () => ({ session: null }),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const response = await request(
+    fixture,
+    '/api/account/signup',
+    { email: 'new@example.com', password: 'secure-password' },
+    'POST',
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.body.confirmation_required, true);
+});
+
+for (const [upstream, status, code, message] of [
+  [
+    { code: 'user_already_exists', status: 422 },
+    409,
+    'USER_ALREADY_EXISTS',
+    /^Este e-mail já possui uma conta cadastrada\. Use a aba Entrar para acessar\.$/,
+  ],
+  [
+    { code: 'over_email_send_rate_limit', status: 429 },
+    429,
+    'EMAIL_SEND_FAILED',
+    /^Não foi possível enviar o e-mail de confirmação agora\. Aguarde alguns instantes e tente novamente\.$/,
+  ],
+  [
+    { message: 'Error sending confirmation email', status: 500 },
+    502,
+    'EMAIL_SEND_FAILED',
+    /^Não foi possível enviar o e-mail de confirmação agora\. Aguarde alguns instantes e tente novamente\.$/,
+  ],
+  [{ code: 'weak_password', status: 422 }, 400, 'WEAK_PASSWORD', /8 caracteres/],
+  [{ code: 'email_address_invalid', status: 400 }, 400, 'INVALID_EMAIL', /e-mail válido/],
+  [
+    { name: 'AuthRetryableFetchError' },
+    503,
+    'AUTH_NETWORK_ERROR',
+    /^Sem conexão com a internet para criar sua conta\. Verifique sua rede e tente novamente\.$/,
+  ],
+  [
+    { message: 'Database error saving new user: private detail', status: 500 },
+    502,
+    'SIGNUP_FAILED',
+    /suporte/,
+  ],
+]) {
+  test(`signup returns actionable ${code} without leaking upstream details`, async (t) => {
+    const fixture = await createFixture({
+      supabaseClient: {
+        isSupabaseConfigured: () => true,
+        signUpWithEmailAndPassword: async () => {
+          throw Object.assign(new Error(upstream.message || 'upstream error'), upstream);
+        },
+      },
+    });
+    t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+    const response = await request(
+      fixture,
+      '/api/account/signup',
+      { email: 'new@example.com', password: 'secure-password' },
+      'POST',
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.body.code, code);
+    assert.match(response.body.error, message);
+    assert.doesNotMatch(JSON.stringify(response.body), /private detail/);
+  });
+}
+
+test('signup succeeds on a previously used machine while retaining its expired trial', async (t) => {
+  const session = { user: { id: 'new-user', email: 'new@example.com' } };
+  let started = false;
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      signUpWithEmailAndPassword: async () => ({ session }),
+      getCurrentSession: async () => session,
+      invokeEdgeFunction: async () => ({ trial: { status: 'expired' }, expired: true }),
+    },
+    entitlementService: {
+      startTrial: async () => {
+        started = true;
+        return { entitlement: { allowed: false, code: 'TRIAL_EXPIRED' } };
+      },
+      getEntitlement: async () => ({
+        allowed: false,
+        kind: 'trial',
+        code: 'TRIAL_EXPIRED',
+        expires_at: '2026-01-01T00:00:00.000Z',
+      }),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const response = await request(
+    fixture,
+    '/api/account/signup',
+    { email: 'new@example.com', password: 'secure-password' },
+    'POST',
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.body.session.authenticated, true);
+  assert.equal(started, true);
+  assert.equal(response.body.entitlement.code, 'TRIAL_EXPIRED');
+  assert.equal(response.body.entitlement.expires_at, '2026-01-01T00:00:00.000Z');
+});
+
+test('signup validates short passwords and resends confirmation to the supplied email', async (t) => {
+  const calls = [];
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      signUpWithEmailAndPassword: async () => assert.fail('short password must not reach Auth'),
+      resendSignupConfirmation: async (email) => calls.push(email),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const short = await request(
+    fixture,
+    '/api/account/signup',
+    { email: 'new@example.com', password: 'short' },
+    'POST',
+  );
+  assert.equal(short.body.code, 'WEAK_PASSWORD');
+  const resend = await request(
+    fixture,
+    '/api/account/signup/resend',
+    { email: ' new@example.com ' },
+    'POST',
+  );
+  assert.equal(resend.status, 200);
+  assert.deepEqual(calls, ['new@example.com']);
 });
 
 test('password reset delegates to Supabase without revealing account existence', async (t) => {

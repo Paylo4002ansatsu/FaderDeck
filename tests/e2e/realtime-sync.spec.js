@@ -1,5 +1,6 @@
 'use strict';
 
+/* global indexedDB */
 const { test, expect, devices } = require('@playwright/test');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
@@ -153,9 +154,86 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
       return response.status;
     }, bridge.getToken());
     expect(selected).toBe(200);
+    await expect
+      .poll(() =>
+        computer.evaluate(
+          () =>
+            new Promise((resolve, reject) => {
+              const open = indexedDB.open('faderdeck-local', 1);
+              open.onerror = () => reject(open.error);
+              open.onsuccess = () => {
+                const db = open.result;
+                const read = db.transaction('workspace').objectStore('workspace').get('current');
+                read.onsuccess = () => {
+                  db.close();
+                  resolve(Boolean(read.result));
+                };
+                read.onerror = () => reject(read.error);
+              };
+            }),
+        ),
+      )
+      .toBe(true);
+    const layout = await computer.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('faderdeck-local', 1);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const read = db.transaction('workspace').objectStore('workspace').get('current');
+            read.onsuccess = () => {
+              db.close();
+              resolve(read.result);
+            };
+            read.onerror = () => reject(read.error);
+          };
+        }),
+    );
+    const savedPad = {
+      id: 'legacy-pad',
+      kind: 'pad',
+      name: 'Pad legado',
+      message: 'note',
+      number: 42,
+      channel: 2,
+      velocity: 100,
+      mode: 'toggle',
+    };
+    layout.pages[0].controls.splice(1, 0, savedPad);
+    await computer.locator('input[type=file]').setInputFiles({
+      name: 'legacy.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(layout)),
+    });
+    await expect(computer.getByText('Layout importado.', { exact: false })).toBeVisible();
+    await computer.getByRole('button', { name: 'Palco', exact: true }).click();
+    await expect(computer.locator('.stage-lane-fader')).toHaveCount(8);
+    await expect(computer.locator('.stage-pad-panel')).toHaveCount(0);
+    await computer.locator('.stage-exit-handle').click();
     await computer.getByRole('button', { name: 'Editar', exact: true }).click();
-    await computer.getByRole('button', { name: 'Pad', exact: true }).click();
-    await expect(computer.locator('.pad-card')).toHaveCount(1);
+    await expect(computer.getByRole('button', { name: 'Pad', exact: true })).toHaveCount(0);
+    await expect(computer.locator('.pad-card')).toHaveCount(0);
+    await expect(computer.locator('.panel-heading-tools')).not.toContainText('CONTROLES');
+    await expect(computer.locator('.toolbar-summary')).toContainText('8 faders');
+    await computer.setViewportSize({ width: 650, height: 1000 });
+    await computer.getByRole('button', { name: 'Abrir menu' }).click();
+    await expect(computer.getByRole('button', { name: 'Adicionar fader' })).toBeVisible();
+    await expect(computer.getByRole('button', { name: 'Adicionar pad' })).toHaveCount(0);
+    await computer.getByRole('button', { name: 'Abrir menu' }).click();
+    await computer.setViewportSize({ width: 1440, height: 1000 });
+    await computer.getByRole('button', { name: 'Template', exact: true }).click();
+    await expect(computer.locator('.template-card')).toHaveCount(2);
+    await computer.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await computer.getByRole('button', { name: 'Mais opções' }).click();
+    await expect(computer.getByText('Vibração nos pads', { exact: false })).toHaveCount(0);
+    const downloadPromise = computer.waitForEvent('download');
+    await computer.getByRole('button', { name: 'Exportar JSON' }).last().click();
+    const download = await downloadPromise;
+    const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+    expect(exported.pages[0].controls.find((control) => control.id === 'legacy-pad')).toMatchObject(
+      savedPad,
+    );
     await computer.getByRole('button', { name: 'Tocar', exact: true }).click();
     await computer.getByRole('slider', { name: 'Vocal' }).focus();
     await computer.keyboard.press('Home');
@@ -193,7 +271,7 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
     await expect(computer.getByRole('dialog', { name: 'Conectar celular' })).toHaveCount(0);
     await expect(computer.getByText('Dispositivo conectado')).toBeVisible();
     await expect(computer.locator('.fd-connection-indicator')).toHaveText('Celular conectado');
-    await expect(mobile.locator('.pad-card')).toHaveCount(1);
+    await expect(mobile.locator('.pad-card')).toHaveCount(0);
     await expect(mobile.getByRole('slider', { name: 'Vocal' })).toHaveAttribute(
       'aria-valuenow',
       '0',
@@ -231,43 +309,12 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
     );
     expect(sentMidi.length).toBe(beforeDaw);
 
-    const pad = computer.locator('.pad-surface');
-    const box = await pad.boundingBox();
-    await computer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await computer.mouse.down();
-    await expect(mobile.locator('.pad-card')).toHaveClass(/pad-active/);
-    await computer.mouse.up();
-    await expect(mobile.locator('.pad-card')).not.toHaveClass(/pad-active/);
-    await expect
-      .poll(() => sentMidi.some((bytes) => bytes[0] === 144 && bytes[1] === 36))
-      .toBe(true);
-    await expect
-      .poll(() => sentMidi.some((bytes) => bytes[0] === 128 && bytes[1] === 36))
-      .toBe(true);
-    await mobile.locator('.pad-surface').scrollIntoViewIfNeeded();
-    const mobilePadBox = await mobile.locator('.pad-surface').boundingBox();
-    const beforeMobilePad = sentMidi.length;
-    await mobile.mouse.move(
-      mobilePadBox.x + mobilePadBox.width / 2,
-      mobilePadBox.y + mobilePadBox.height / 2,
-    );
-    await mobile.mouse.down();
-    await expect(computer.locator('.pad-card')).toHaveClass(/pad-active/);
-    await mobile.mouse.up();
-    await expect(computer.locator('.pad-card')).not.toHaveClass(/pad-active/);
-    await expect.poll(() => sentMidi.length - beforeMobilePad).toBe(2);
-    input.emit('message', 0, [0x90, 36, 100]);
-    await expect(computer.locator('.pad-card')).toHaveClass(/pad-active/);
-    await expect(mobile.locator('.pad-card')).toHaveClass(/pad-active/);
-    input.emit('message', 0, [0x80, 36, 0]);
-    await expect(mobile.locator('.pad-card')).not.toHaveClass(/pad-active/);
-
     await mobile.getByRole('button', { name: 'Abrir Modo Palco' }).click();
     await expect(mobile.locator('.fd-mobile-status')).toBeHidden();
     await expect(mobile.getByRole('button', { name: 'Sair do modo Palco' })).toHaveText('✕ Sair');
     await expect(mobile.locator('.mobile-page-tabs')).toBeHidden();
     await expect(mobile.locator('.stage-page-dots')).toBeHidden();
-    await expect(mobile.locator('.stage-pad-panel')).toBeHidden();
+    await expect(mobile.locator('.stage-pad-panel')).toHaveCount(0);
     await expect(mobile.locator('.stage-lane-fader').first()).toBeVisible();
     const badge = await mobile.locator('.fd-mobile-toolbar').boundingBox();
     const fader = await mobile.locator('.stage-lane-fader').first().boundingBox();
@@ -454,6 +501,39 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
     await computer.getByRole('slider', { name: 'Voz principal' }).focus();
     await computer.keyboard.press('End');
     await expect.poll(() => sentMidi.length).toBeGreaterThan(beforeReconnectMove);
+    await expect
+      .poll(() =>
+        computer.evaluate(async (token) => {
+          const response = await fetch('/api/layout', {
+            headers: { 'X-FaderDeck-Token': token },
+          });
+          const shared = await response.json();
+          return shared.pages[0].controls.find((control) => control.id === 'legacy-pad');
+        }, bridge.getToken()),
+      )
+      .toMatchObject(savedPad);
+
+    layout.pages[0].controls = [savedPad];
+    await computer.locator('input[type=file]').setInputFiles({
+      name: 'pads-only.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(layout)),
+    });
+    await expect(computer.getByText('Este painel começa em branco')).toBeVisible();
+    await expect(computer.locator('.pad-card')).toHaveCount(0);
+    await computer.getByRole('button', { name: 'Palco', exact: true }).click();
+    await expect(computer.getByText('Este painel começa em branco')).toBeVisible();
+    await expect(computer.locator('.stage-pad-panel')).toHaveCount(0);
+    await computer.locator('.stage-exit-handle').click();
+    await computer.getByRole('button', { name: 'Adicionar primeiro fader' }).click();
+    await expect(computer.locator('.fader-card')).toHaveCount(1);
+    await computer.getByRole('button', { name: 'Mais opções' }).click();
+    const padOnlyDownload = computer.waitForEvent('download');
+    await computer.getByRole('button', { name: 'Exportar JSON' }).last().click();
+    const reexported = JSON.parse(fs.readFileSync(await (await padOnlyDownload).path(), 'utf8'));
+    expect(
+      reexported.pages[0].controls.find((control) => control.id === 'legacy-pad'),
+    ).toMatchObject(savedPad);
   } finally {
     await desktop.close();
     await phone.close();
