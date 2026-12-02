@@ -3,6 +3,21 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.14
+
+### Destaques para você
+
+- Gerencie a troca de computador do Plano Solo com confirmação e prazo de 90 dias.
+- Substitua computadores do Plano Multi respeitando o intervalo de 30 dias por vaga.
+- Faça upgrade do Plano Solo para o Multi e acompanhe a confirmação da licença.
+- Consulte informações mais claras sobre os planos e o checkout.
+
+### Correções & Arquitetura
+
+- Transferência atômica de dispositivos e proteção dos limites no Supabase.
+- Ajustes nas telas de acesso, checkout e recuperação de senha.
+- Testes de licenciamento, confirmação de transferência e interface.
+
 ## 1.0.13
 
 ### Destaques para você
