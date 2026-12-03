@@ -3,6 +3,20 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.16
+
+### Destaques para você
+
+- Reconecte o celular ao reabrir o FaderDeck sem precisar escanear o QR novamente.
+- Receba uma instrução clara quando o código de pareamento for revogado.
+- Conecte o celular com um QR em destaque e uma indicação discreta da saída MIDI.
+
+### Correções & Arquitetura
+
+- Persistência local do código de pareamento e encerramento da porta da ponte ao sair.
+- Interrupção das tentativas de reconexão quando a sessão mobile é revogada.
+- Testes de reinicialização, reconexão e interface de pareamento.
+
 ## 1.0.15
 
 ### Destaques para você

@@ -25,7 +25,7 @@
   .fdqr-x{position:absolute;top:10px;right:12px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:#a9c4c0;font-size:22px;line-height:1;cursor:pointer}
   .fdqr-x:hover{background:rgba(255,255,255,.08);color:#fff}
   .fdqr-qr{display:grid;place-items:center;min-height:0}
-  .fdqr-qr img{width:min(280px,64vw,44vh);height:auto;aspect-ratio:1/1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box}
+  .fdqr-qr img{width:min(280px,64vw,38vh);height:auto;aspect-ratio:1/1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box}
   .fdqr-url{display:block;margin:12px 0 10px;padding:9px 10px;border-radius:8px;background:#0c1716;color:#2fe0c0;font:11px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;text-align:left}
   .fdqr-btnrow{display:flex;gap:8px;justify-content:center;margin-bottom:10px}
   .fdqr-act{cursor:pointer;border-radius:9px;border:1px solid #2fe0c0;background:#2fe0c0;color:#0c1716;font:700 13px -apple-system,sans-serif;padding:9px 14px}
@@ -34,10 +34,12 @@
   .fdqr-status{min-height:18px;margin:8px 0 0;font-size:13px;color:#a9c4c0}
   .fdqr-status.ok{color:#2fe0c0;font-weight:700}
   .fdqr-card [hidden]{display:none!important}
-  .fdqr-midi-guide,.fdqr-midi-connected{margin:12px 0;padding:12px;border:1px solid #2a5b50;border-radius:10px;background:#102b25;text-align:left;font-size:12px;line-height:1.5}
+  .fdqr-midi-guide{margin:12px 0;padding:12px;border:1px solid #2a5b50;border-radius:10px;background:#102b25;text-align:left;font-size:12px;line-height:1.5}
   .fdqr-midi-guide p{margin:6px 0}
-  .fdqr-midi-guide button,.fdqr-midi-connected button{margin-top:8px}
-  .fdqr-midi-connected select{width:100%;margin-top:8px;padding:8px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
+  .fdqr-midi-guide button{margin-top:8px}
+  .fdqr-midi-footer{margin:8px 0;color:#a9c4c0;font-size:11px;line-height:1.4}
+  .fdqr-midi-link{border:0;padding:0;background:transparent;color:#2fe0c0;font:inherit;text-decoration:underline;cursor:pointer}
+  .fdqr-midi-footer select{max-width:100%;margin:8px 0;padding:6px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
   #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
   #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
   #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
@@ -1257,22 +1259,22 @@
       modal.innerHTML =
         '<div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">' +
         '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
-        '<h2>Conectar celular &amp; Saída MIDI</h2>' +
+        '<h2>Conectar celular</h2>' +
         '<p class="fdqr-sub">Com o celular no mesmo Wi-Fi, aponte a câmera para o QR.</p>' +
         '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
         '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
         '<button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>' +
         "<p>Passo 2: No loopMIDI, clique no botão '+' para criar uma porta (ex.: FaderDeck) e deixe o programa aberto.</p>" +
         '<p>Procurando a porta automaticamente…</p></div>' +
-        '<div class="fdqr-midi-connected" hidden><span data-midi-name></span> ' +
-        '<button class="fdqr-act sec" type="button" data-change-midi hidden>Trocar porta</button>' +
-        '<div data-midi-choice hidden><label>Saída MIDI <select data-midi-select></select></label> ' +
-        '<button class="fdqr-act" type="button" data-apply-midi>Aplicar</button></div></div>' +
         '<div data-pairing hidden>' +
         '<div class="fdqr-qr">Carregando…</div>' +
         '<code class="fdqr-url"></code>' +
         '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button></div>' +
         '<p class="fdqr-note"></p></div><p class="fdqr-status" role="status"></p>' +
+        '<div class="fdqr-midi-footer" hidden><span data-midi-name></span> ' +
+        '<button class="fdqr-midi-link" type="button" data-change-midi hidden>alterar</button>' +
+        '<div data-midi-choice hidden><label>Saída MIDI <select data-midi-select></select></label> ' +
+        '<button class="fdqr-midi-link" type="button" data-apply-midi>Aplicar</button></div></div>' +
         '<button class="fdqr-act sec" type="button" data-close>Fechar</button></div>';
       document.body.appendChild(modal);
       document.addEventListener('keydown', onKey, true);
@@ -1286,7 +1288,7 @@
       const pairingEl = modal.querySelector('[data-pairing]');
       const isWindows = window.faderDeckMidi?.platform === 'win32';
       const guide = modal.querySelector('.fdqr-midi-guide');
-      const connected = modal.querySelector('.fdqr-midi-connected');
+      const connected = modal.querySelector('.fdqr-midi-footer');
       let outputReady = !isWindows;
       const canPair = account?.entitlement?.allowed === true && account?.app_outdated !== true;
       let pairing = null;
@@ -1334,49 +1336,58 @@
       }
       if (canPair) void loadPairing();
 
-      if (isWindows) {
+      if (isWindows || (window.faderDeckMidi?.platform === 'darwin' && canPair)) {
         const select = modal.querySelector('[data-midi-select]');
         const change = modal.querySelector('[data-change-midi]');
         const choice = modal.querySelector('[data-midi-choice]');
         let refreshGeneration = 0;
+        let currentPorts;
         async function refreshMidi() {
           const generation = ++refreshGeneration;
           if (midiPollTimer !== null) clearTimeout(midiPollTimer);
           midiPollTimer = null;
           try {
-            const ports = await window.faderDeckMidi.status();
+            const ports = isWindows
+              ? await window.faderDeckMidi.status()
+              : await requestJson('/api/ports');
             if (modal !== qrModal || generation !== refreshGeneration) return;
-            outputReady = Boolean(ports.outputName);
-            guide.hidden = outputReady;
-            connected.hidden = !outputReady && ports.outputs.length === 0;
+            if (ports.warning) throw new Error(ports.warning);
+            currentPorts = ports;
+            const outputName = isWindows
+              ? ports.outputName
+              : ports.outputs.find((port) => port.index === ports.outputIndex)?.name;
+            if (isWindows) outputReady = Boolean(outputName);
+            guide.hidden = !isWindows || outputReady;
+            connected.hidden = !outputName && ports.outputs.length === 0;
             if (!connected.hidden) {
-              qrModal.querySelector('[data-midi-name]').textContent = outputReady
-                ? `Saída MIDI conectada: ${ports.outputName}`
+              qrModal.querySelector('[data-midi-name]').textContent = outputName
+                ? `Saída MIDI: ${outputName}`
                 : 'Você também pode selecionar outra saída MIDI.';
               const previousChoice = choice.hidden ? '' : select.value;
               select.replaceChildren();
               for (const port of ports.outputs) {
                 const option = document.createElement('option');
-                option.value = port.name;
+                option.value = String(port.index);
                 option.textContent = port.name;
                 option.selected = previousChoice
-                  ? port.name === previousChoice
+                  ? String(port.index) === previousChoice
                   : port.index === ports.outputIndex;
                 select.appendChild(option);
               }
-              change.hidden = ports.outputs.length < (outputReady ? 2 : 1);
-              change.textContent = outputReady ? 'Trocar porta' : 'Escolher porta';
+              change.hidden = ports.outputs.length === 0;
+              change.textContent = outputName ? 'alterar' : 'selecionar';
             }
             updatePairingVisibility();
           } catch (error) {
             if (modal !== qrModal || generation !== refreshGeneration) return;
-            outputReady = false;
-            guide.hidden = false;
+            if (isWindows) outputReady = false;
+            guide.hidden = true;
             connected.hidden = true;
             updatePairingVisibility();
             statusEl.textContent = `Não foi possível consultar as portas MIDI: ${error.message}`;
           }
-          if (!outputReady && modal === qrModal) midiPollTimer = setTimeout(refreshMidi, 1500);
+          if (isWindows && !outputReady && modal === qrModal)
+            midiPollTimer = setTimeout(refreshMidi, 1500);
         }
         qrModal.querySelector('[data-loopmidi]').addEventListener('click', async () => {
           try {
@@ -1390,7 +1401,20 @@
         });
         qrModal.querySelector('[data-apply-midi]').addEventListener('click', async () => {
           try {
-            await window.faderDeckMidi.selectOutput(select.value);
+            if (isWindows) {
+              const port = currentPorts.outputs.find((item) => String(item.index) === select.value);
+              if (!port) throw new Error('A saída MIDI selecionada não está mais disponível.');
+              await window.faderDeckMidi.selectOutput(port.name);
+            } else {
+              await requestJson('/api/ports/select', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  outputIndex: Number(select.value),
+                  inputIndex: currentPorts.inputIndex,
+                }),
+              });
+            }
             if (modal !== qrModal) return;
             choice.hidden = true;
             void refreshMidi();
@@ -1399,7 +1423,7 @@
               statusEl.textContent = `Não foi possível selecionar a saída MIDI: ${error.message}`;
           }
         });
-        await refreshMidi();
+        void refreshMidi();
       }
     } finally {
       opening = false;

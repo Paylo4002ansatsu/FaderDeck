@@ -52,6 +52,8 @@ com pads continuam compatíveis e preservam esses controles ao salvar ou exporta
 
 > **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet. Após validação online, o acesso offline dura até 24 horas no teste e 15 dias na licença, respeitando a expiração do acesso.
 
+O código de pareamento permanece o mesmo ao reiniciar o aplicativo. Ao gerar um novo código na administração, os celulares anteriores precisam escanear o novo QR.
+
 ## Desenvolvimento
 
 Requer Node.js 22 ou superior:

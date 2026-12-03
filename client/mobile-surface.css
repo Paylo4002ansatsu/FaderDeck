@@ -115,6 +115,30 @@ html.fd-mobile-surface,
   color: #79d9a5;
 }
 
+.fd-mobile-status.expired {
+  font-size: 10px;
+  white-space: normal;
+}
+
+.fd-mobile-toolbar.stage-active .fd-mobile-status.expired {
+  display: inline-flex;
+  margin-right: auto;
+}
+
+.fd-pairing-expired .fd-mobile-toolbar {
+  position: relative;
+  z-index: 101;
+}
+
+.fd-pairing-expired .fd-mobile-stage-toggle,
+.fd-pairing-expired .fd-mobile-fullscreen {
+  display: none;
+}
+
+.fd-pairing-expired .pairing-screen {
+  top: calc(40px + env(safe-area-inset-top, 0px));
+}
+
 .fd-mobile-surface .topbar,
 .fd-mobile-surface .page-rail,
 .fd-mobile-surface .panel-heading,

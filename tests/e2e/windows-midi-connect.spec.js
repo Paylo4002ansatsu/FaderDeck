@@ -24,6 +24,11 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
         },
       });
     }
+    if (pathname === '/api/ports') {
+      return route.fulfill({
+        json: { outputs: [{ index: -2, name: 'FaderDeck (virtual)' }], outputIndex: -2 },
+      });
+    }
     return route.fulfill({ json: {} });
   });
   await page.goto('/');
@@ -72,13 +77,19 @@ test('Windows MIDI indicator opens connection directly and selects an available 
   await page.locator('.midi-status-pill').click();
   await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toBeVisible();
   await expect(page.locator('.fdqr-access')).toHaveCount(0);
-  await expect(page.getByText('Saída MIDI conectada: loopMIDI Port')).toBeVisible();
+  await expect(page.getByText('Saída MIDI: loopMIDI Port')).toBeVisible();
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
-  await page.getByRole('button', { name: 'Trocar porta' }).click();
-  await page.locator('[data-midi-select]').selectOption('Outro MIDI');
+  await expect(page.getByRole('heading', { name: 'Conectar celular', exact: true })).toBeVisible();
+  await expect(page.locator('.fdqr-midi-connected')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Trocar porta' })).toHaveCount(0);
+  await expect(page.locator('[data-midi-select]')).toBeHidden();
+  const card = page.getByRole('dialog', { name: 'Conectar celular' });
+  expect(await card.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
+  await page.getByRole('button', { name: 'alterar' }).click();
+  await page.locator('[data-midi-select]').selectOption({ label: 'Outro MIDI' });
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await expect(page.getByText('Saída MIDI conectada: Outro MIDI')).toBeVisible();
+  await expect(page.getByText('Saída MIDI: Outro MIDI')).toBeVisible();
 });
 
 test('Windows detects the newly created loopMIDI port and stops polling', async ({ page }) => {
@@ -90,7 +101,7 @@ test('Windows detects the newly created loopMIDI port and stops polling', async 
   await page.getByRole('button', { name: 'Baixar loopMIDI' }).click();
   expect(await page.evaluate(() => window.testMidi.opened)).toBe(true);
   await page.evaluate(() => (window.testMidi.available = true));
-  await expect(page.getByText('Saída MIDI conectada: loopMIDI Port')).toBeVisible({
+  await expect(page.getByText('Saída MIDI: loopMIDI Port')).toBeVisible({
     timeout: 5000,
   });
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
@@ -112,9 +123,9 @@ test('Windows allows manually selecting a physical output without a loopback por
   });
   await page.locator('.midi-status-pill').click();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Escolher porta' }).click();
+  await page.getByRole('button', { name: 'selecionar' }).click();
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await expect(page.getByText('Saída MIDI conectada: Synth')).toBeVisible();
+  await expect(page.getByText('Saída MIDI: Synth')).toBeVisible();
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
 });
 
@@ -137,5 +148,6 @@ test('macOS opens the QR without showing the Windows assistant', async ({ page }
   await page.locator('.midi-status-pill').click();
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
+  await expect(page.getByText('Saída MIDI: FaderDeck (virtual)')).toBeVisible();
   expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
 });

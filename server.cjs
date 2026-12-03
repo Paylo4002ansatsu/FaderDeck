@@ -84,13 +84,7 @@ function initialize() {
   if (initialized) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   TOKEN_FILE = path.join(DATA_DIR, '.faderdeck-token');
-  tokenStore = createTokenStore(TOKEN_FILE, {
-    onSaveError: (error) =>
-      console.warn(
-        'Não foi possível salvar .faderdeck-token; o código mudará no próximo reinício:',
-        error.message,
-      ),
-  });
+  tokenStore = createTokenStore(TOKEN_FILE);
   TOKEN = tokenStore.loadOrCreate();
   layoutPersistence = createLayoutPersistence({
     filePath: path.join(DATA_DIR, 'faderdeck-layout.json'),
@@ -331,23 +325,19 @@ function listenWithFallback(listener, firstPort, host) {
 
 function closeServer(listener) {
   if (!listener?.listening) return Promise.resolve();
-  return new Promise((resolve) => {
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
+  return new Promise((resolve, reject) => {
+    const finish = (error) => {
       clearTimeout(timer);
-      resolve();
+      if (error) reject(error);
+      else resolve();
     };
     const timer = setTimeout(() => {
       listener.closeAllConnections?.();
-      finish();
     }, 1500);
-    timer.unref?.();
     try {
       listener.close(finish);
-    } catch {
-      finish();
+    } catch (error) {
+      finish(error);
     }
   });
 }

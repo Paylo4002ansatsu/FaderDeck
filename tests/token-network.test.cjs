@@ -29,29 +29,53 @@ test('reuses a valid persisted pairing token and enforces private file permissio
   if (process.platform !== 'win32') assert.equal(fs.statSync(tokenPath).mode & 0o777, 0o600);
 });
 
-test('replaces malformed tokens and rotates persistently to a different 32-character token', (t) => {
+test('rejects malformed tokens without silently replacing them', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-token-store-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const tokenPath = path.join(directory, '.faderdeck-token');
   fs.writeFileSync(tokenPath, 'not-a-valid-token');
+  assert.throws(() => createTokenStore(tokenPath).loadOrCreate(), /código de pareamento salvo/i);
+  assert.equal(fs.readFileSync(tokenPath, 'utf8'), 'not-a-valid-token');
+});
+
+test('creates a persistent token and rotates only when requested', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-token-store-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const tokenPath = path.join(directory, '.faderdeck-token');
   const store = createTokenStore(tokenPath);
   const first = store.loadOrCreate();
   assert.match(first, /^[a-f0-9]{32}$/);
+  assert.equal(createTokenStore(tokenPath).loadOrCreate(), first);
   const second = store.rotate();
   assert.match(second, /^[a-f0-9]{32}$/);
   assert.notEqual(second, first);
   assert.equal(fs.readFileSync(tokenPath, 'utf8').trim(), second);
 });
 
-test('keeps startup available if initial token persistence fails and reports the error', (t) => {
+test('fails explicitly if initial token persistence fails', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-token-store-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const errors = [];
   const tokenPath = path.join(directory, 'missing-parent', '.faderdeck-token');
-  const store = createTokenStore(tokenPath, { onSaveError: (error) => errors.push(error.message) });
+  assert.throws(() => createTokenStore(tokenPath).loadOrCreate(), { code: 'ENOENT' });
+});
+
+test('a failed rotation preserves the previously saved token', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-token-store-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const tokenPath = path.join(directory, '.faderdeck-token');
+  const store = createTokenStore(tokenPath);
   const token = store.loadOrCreate();
-  assert.match(token, /^[a-f0-9]{32}$/);
-  assert.equal(errors.length, 1);
+  const rename = fs.renameSync;
+  try {
+    fs.renameSync = () => {
+      throw new Error('rename failed');
+    };
+    assert.throws(() => store.rotate(), /rename failed/);
+  } finally {
+    fs.renameSync = rename;
+  }
+  assert.equal(createTokenStore(tokenPath).loadOrCreate(), token);
+  assert.deepEqual(fs.readdirSync(directory), ['.faderdeck-token']);
 });
 
 test('selects private Wi-Fi addresses ahead of corporate networks and filters virtual, link-local, and CGNAT adapters', () => {

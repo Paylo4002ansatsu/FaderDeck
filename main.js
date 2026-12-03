@@ -62,7 +62,7 @@ app.on('before-quit', (event) => {
   if (autoQrTimer) clearTimeout(autoQrTimer);
   stopBonjour?.();
   Promise.resolve(bridge.shutdown())
-    .catch(() => {})
+    .catch((error) => console.error('Não foi possível encerrar a ponte:', error))
     .finally(() => app.exit(0));
 });
 

@@ -7,6 +7,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
 const {
   parseRequestTarget,
@@ -139,6 +140,83 @@ test('atomic file writer persists the last queued snapshot without temporary fil
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('a fresh bridge process reuses the pairing token and LAN port after shutdown', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-restart-'));
+  const children = [];
+  t.after(() => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const program = `
+    const Module = require('node:module');
+    const load = Module._load;
+    Module._load = function (name, parent, isMain) {
+      if (name === '@julusian/midi') return {
+        Output: class { getPortCount() { return 0; } openVirtualPort() {} closePort() {} },
+        Input: class { getPortCount() { return 0; } closePort() {} },
+      };
+      if (name === './bridge/entitlement-service.cjs') return {
+        createEntitlementService: () => ({ getEntitlement: async () => ({ allowed: true }) }),
+      };
+      return load.call(this, name, parent, isMain);
+    };
+    const bridge = require('./server.cjs');
+    bridge.start(0).then(() => process.send({
+      token: bridge.getToken(), lanPort: bridge.getLanPort(),
+    })).catch((error) => { process.send({ error: error.message }); process.disconnect(); });
+    process.on('message', async () => {
+      try {
+        await bridge.shutdown();
+        process.send({ stopped: true }, () => process.disconnect());
+      } catch (error) {
+        process.send({ error: error.message }, () => process.disconnect());
+      }
+    });
+  `;
+  async function startChild(lanPort) {
+    const child = spawn(process.execPath, ['-e', program], {
+      cwd: path.join(__dirname, '..'),
+      env: {
+        ...process.env,
+        FADERDECK_DATA_DIR: directory,
+        FADER_BRIDGE_LAN_PORT: String(lanPort),
+      },
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
+    children.push(child);
+    const message = await new Promise((resolve, reject) => {
+      child.once('message', resolve);
+      child.once('error', reject);
+      child.once('exit', (code) => reject(new Error(`Bridge exited before startup: ${code}`)));
+    });
+    assert.equal(message.error, undefined);
+    return { child, ...message };
+  }
+  async function stopChild(child) {
+    const stopped = new Promise((resolve) => child.once('message', resolve));
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.send('stop');
+    assert.deepEqual(await stopped, { stopped: true });
+    assert.equal(await exited, 0);
+  }
+  const first = await startChild(0);
+  assert.equal(
+    await rejectedWebSocket(`ws://127.0.0.1:${first.lanPort}/ws?token=${first.token}`),
+    101,
+  );
+  await stopChild(first.child);
+  const second = await startChild(first.lanPort);
+  assert.equal(second.lanPort, first.lanPort);
+  assert.equal(second.token, first.token);
+  assert.equal(
+    await rejectedWebSocket(`ws://127.0.0.1:${second.lanPort}/ws?token=${first.token}`),
+    101,
+  );
+  await stopChild(second.child);
 });
 
 test('secure storage encrypts persisted values and removes them in order', async (t) => {

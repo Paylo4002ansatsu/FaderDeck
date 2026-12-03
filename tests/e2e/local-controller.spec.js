@@ -1,6 +1,6 @@
 'use strict';
 
-/* global indexedDB, getComputedStyle */
+/* global indexedDB, getComputedStyle, document */
 const { test, expect, devices } = require('@playwright/test');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -335,7 +335,33 @@ test('mobile HTTP controller initializes, connects via WS and shows disconnect s
   expect(new URL(sockets[0]).host).toBe(new URL(url).host);
 
   const oldToken = bridge.getToken();
+  const oldUrl = new URL(bridge.mobileUrl());
+  let authAttempts = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/auth') authAttempts++;
+  });
+  await page.getByRole('button', { name: 'Abrir Modo Palco' }).click();
   bridge.rotateToken();
+  await expect(page.locator('.fd-mobile-status')).toHaveText(
+    'Sessão expirada — escaneie o novo QR Code no computador',
+  );
+  await expect(page.locator('.fd-mobile-status')).toBeVisible();
+  expect(
+    await page.locator('.fd-mobile-status').evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.x + 5, rect.y + rect.height / 2));
+    }),
+  ).toBe(true);
+  await page.waitForTimeout(2000);
+  expect(authAttempts).toBe(0);
+  oldUrl.searchParams.set('reconnect-test', '1');
+  await page.goto(oldUrl.toString());
+  await expect(page.locator('.fd-mobile-status')).toHaveText(
+    'Sessão expirada — escaneie o novo QR Code no computador',
+  );
+  expect(authAttempts).toBe(1);
+  await page.waitForTimeout(2000);
+  expect(authAttempts).toBe(1);
   const newQr = new URL(bridge.mobileUrl());
   newQr.searchParams.set('bridgeToken', oldToken);
   sockets.length = 0;
