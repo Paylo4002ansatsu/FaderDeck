@@ -70,6 +70,62 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
   await expect(page.locator('#fd-account-status')).toBeVisible();
 }
 
+test('desktop quick guide opens the local DAW guide by keyboard and closes from the frame', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route('**/guia-midi-windows.html', (route) =>
+    route.fulfill({ path: path.resolve(__dirname, '../../client/guia-midi-windows.html') }),
+  );
+  await page.route('**/guia-assets/*', (route) =>
+    route.fulfill({
+      path: path.resolve(
+        __dirname,
+        '../../client/guia-assets',
+        path.basename(new URL(route.request().url()).pathname),
+      ),
+    }),
+  );
+  await page.evaluate(() => {
+    const rail = window.document.createElement('div');
+    rail.className = 'page-rail';
+    rail.innerHTML = '<div class="rail-footer">Guia rápido e MIDI Learn</div>';
+    window.document.body.appendChild(rail);
+  });
+  const opener = page.getByRole('button', { name: 'Guia rápido e MIDI Learn' });
+  await expect(opener).toBeVisible();
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Guia rápido e MIDI Learn' });
+  await expect(dialog).toBeVisible();
+  const guide = page.frameLocator('iframe[title="Guia rápido e MIDI Learn"]');
+  await expect(guide.getByRole('heading', { name: 'Kontakt' })).toBeVisible();
+  await expect(guide.locator('#kontakt')).toContainText('ANTES');
+  for (const section of ['#kontakt', '#churchdaw']) {
+    for (const image of await guide.locator(`${section} img`).all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect(image).toHaveJSProperty('complete', true);
+      expect(await image.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
+    }
+  }
+  await guide.locator('#kontakt a, #download a').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test('published guide loads the ChurchDAW and Kontakt screenshots', async ({ page }) => {
+  await page.goto('/guia-midi-windows.html#kontakt');
+  await expect(page.locator('#kontakt')).toContainText('ANTES');
+  for (const section of ['#kontakt', '#churchdaw']) {
+    for (const image of await page.locator(`${section} img`).all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect(image).toHaveJSProperty('complete', true);
+      expect(await image.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
+    }
+  }
+});
+
 test('Windows MIDI indicator opens connection directly and selects an available output', async ({
   page,
 }) => {

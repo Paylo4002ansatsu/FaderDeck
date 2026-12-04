@@ -379,6 +379,7 @@ test('checkout bar displays logged-out, unconfirmed and ready states exclusively
   const fixture = createCheckoutFixture();
   const { elements, plans } = fixture;
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'logged_out');
+  assert.equal(elements.get('.checkout-portal-status').hidden, true);
   assert.deepEqual(visibleActions(elements), ['checkout-account-open']);
   await elements.get('#checkout-account-open').fire('click');
   assert.equal(elements.get('#checkout-auth-modal').hidden, false);
@@ -386,6 +387,7 @@ test('checkout bar displays logged-out, unconfirmed and ready states exclusively
 
   await fixture.auth({ ...confirmedUser, email_confirmed_at: null });
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'unconfirmed_email');
+  assert.equal(elements.get('.checkout-portal-status').hidden, false);
   assert.match(elements.get('#checkout-account-status').textContent, /buyer@example.com/);
   assert.deepEqual(visibleActions(elements), [
     'checkout-resend-confirmation',
@@ -398,6 +400,7 @@ test('checkout bar displays logged-out, unconfirmed and ready states exclusively
   fixture.setUser(confirmedUser);
   await elements.get('#checkout-confirmed').fire('click');
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'ready');
+  assert.equal(elements.get('.checkout-portal-status').hidden, false);
   assert.equal(
     elements.get('#checkout-account-status').textContent,
     'Conectado como buyer@example.com',
@@ -406,6 +409,7 @@ test('checkout bar displays logged-out, unconfirmed and ready states exclusively
   assert.ok(plans.every((button) => !button.disabled));
   await elements.get('#checkout-account-signout').fire('click');
   assert.equal(elements.get('.checkout-portal-status').dataset.state, 'logged_out');
+  assert.equal(elements.get('.checkout-portal-status').hidden, true);
 });
 
 test('a checkout opens a separate tab and a recent pending order survives reload', async () => {

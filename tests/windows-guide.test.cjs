@@ -10,7 +10,14 @@ const docsGuidePath = path.join(root, 'docs', 'guia-midi-windows.html');
 const clientGuidePath = path.join(root, 'client', 'guia-midi-windows.html');
 const docsGuideCssPath = path.join(root, 'docs', 'guia-midi-windows.css');
 const clientGuideCssPath = path.join(root, 'client', 'guia-midi-windows.css');
-const requiredImages = ['loopmidi-window.png'];
+const requiredImages = [
+  'guia-windows-loopmidi-porta.jpeg',
+  'guia-windows-bandeja.jpeg',
+  'guia-windows-autostart.jpeg',
+  'churchdaw.jpeg',
+  'kontakt_passo1.png',
+  'kontakt_passo2.jpeg',
+];
 
 test('GitHub root README links to the Windows guide and local logo', () => {
   const readmePath = path.join(root, 'README.md');
@@ -63,11 +70,39 @@ test('published and installed guides link home and include their Windows guide a
   const imageSources = [...docsGuide.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(
     (match) => match[1],
   );
-  assert.deepEqual(imageSources.sort(), ['faderdeck-icon.png']);
-  assert.doesNotMatch(docsGuide, /REAPER|Ableton Live|FL Studio|Cubase/);
+  assert.deepEqual(
+    imageSources.sort(),
+    [
+      'faderdeck-icon.png',
+      'images/guia-windows-autostart.jpeg',
+      'images/guia-windows-bandeja.jpeg',
+      'images/guia-windows-loopmidi-porta.jpeg',
+      'images/churchdaw.jpeg',
+      'images/kontakt_passo1.png',
+      'images/kontakt_passo2.jpeg',
+    ].sort(),
+  );
+  for (const guide of [docsGuide, clientGuide]) {
+    const screenshots = [...guide.matchAll(/<img\b[^>]*src="[^"]*guia-windows-[^"]+"[^>]*>/g)].map(
+      (match) => match[0],
+    );
+    assert.equal(screenshots.length, 3);
+    for (const image of screenshots) {
+      assert.match(image, /\balt="[^"]+"/);
+      assert.match(image, /\bloading="lazy"/);
+    }
+    for (const imageName of ['churchdaw.jpeg', 'kontakt_passo1.png', 'kontakt_passo2.jpeg']) {
+      const image = [...guide.matchAll(/<img\b[^>]*>/g)]
+        .map((match) => match[0])
+        .find((tag) => tag.includes(imageName));
+      assert.ok(image, `Captura ausente: ${imageName}`);
+      assert.match(image, /\balt="[^"]+"/);
+      assert.match(image, /\bloading="lazy"/);
+    }
+  }
 
   for (const imageName of requiredImages) {
-    const docsImage = path.join(root, 'docs', 'guia-assets', imageName);
+    const docsImage = path.join(root, 'docs', 'images', imageName);
     const clientImage = path.join(root, 'client', 'guia-assets', imageName);
     assert.equal(fs.existsSync(docsImage), true, `Imagem Pages ausente: ${imageName}`);
     assert.equal(fs.existsSync(clientImage), true, `Imagem do app ausente: ${imageName}`);
@@ -81,19 +116,66 @@ test('guide documents verified Windows setup and all requested DAWs without inve
   for (const requiredText of [
     'New port-name',
     'FaderDeck',
-    'Saída MIDI',
+    'Start minimized',
+    'Autostart loopMIDI',
+    'Conectar celular',
+    'mesmo Wi-Fi',
+    'Reaper',
+    'Ableton Live',
     'ChurchDAW',
     'Kontakt',
-    'Sistema → Áudio e MIDI',
-    'Ferramentas → Mapear MIDI',
+    'FaderDeck Barramento',
+    'Mapear MIDI',
     'loopMIDI',
-    'Ilustração esquemática',
-    'Referência externa',
+    'MIDI Learn',
   ]) {
     assert.ok(guide.includes(requiredText), `Conteúdo obrigatório ausente: ${requiredText}`);
   }
   assert.equal(guide.includes('Auto detect'), false);
   assert.equal(clientGuide.includes('Node.js no app desktop'), true);
+});
+
+test('both guides show the DAW screenshots and Kontakt prerequisite in order', () => {
+  for (const guidePath of [docsGuidePath, clientGuidePath]) {
+    const guide = fs.readFileSync(guidePath, 'utf8');
+    const kontakt = guide.match(
+      /<section class="daw-section" id="kontakt"[\s\S]*?<\/section>/,
+    )?.[0];
+    const church = guide.match(
+      /<section class="daw-section" id="churchdaw"[\s\S]*?<\/section>/,
+    )?.[0];
+    assert.ok(kontakt);
+    assert.ok(church);
+    assert.match(kontakt, /FaderDeck rodando[\s\S]*ANTES[\s\S]*abrir o Kontakt/);
+    assert.match(kontakt, /loopMIDI esteja ativo/);
+    assert.match(kontakt, /Kontakt já estiver aberto, feche-o e abra novamente/);
+    assert.ok(kontakt.indexOf('ANTES') < kontakt.indexOf('kontakt_passo1.png'));
+    assert.ok(kontakt.indexOf('kontakt_passo1.png') < kontakt.indexOf('kontakt_passo2.jpeg'));
+    for (const text of [
+      'Options',
+      'Inputs',
+      'Device name',
+      'Off',
+      'Status',
+      'Port A',
+      'Close',
+      'MIDI Learn',
+    ]) {
+      assert.ok(kontakt.includes(text), `Instrução Kontakt ausente: ${text}`);
+    }
+    assert.equal([...church.matchAll(/<li>/g)].length, 2);
+    for (const text of [
+      'TECLADO',
+      'FaderDeck Barramento',
+      'Windows',
+      'FERRAMENTAS',
+      'Mapear MIDI',
+      'celular',
+    ]) {
+      assert.ok(church.includes(text), `Instrução ChurchDAW ausente: ${text}`);
+    }
+    assert.match(church, /churchdaw\.jpeg/);
+  }
 });
 
 test('installed and published guides provide the same practical MIDI Learn tip', () => {

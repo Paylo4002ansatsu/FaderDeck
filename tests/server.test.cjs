@@ -489,6 +489,22 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.equal(guideImage.status, 200);
   assert.match(guideImage.headers['content-type'], /image\/png/);
   assert.ok(guideImage.body.length > 0);
+  for (const imageName of [
+    'guia-windows-loopmidi-porta.jpeg',
+    'guia-windows-bandeja.jpeg',
+    'guia-windows-autostart.jpeg',
+    'churchdaw.jpeg',
+    'kontakt_passo2.jpeg',
+  ]) {
+    const image = await request(port, `/guia-assets/${imageName}`);
+    assert.equal(image.status, 200);
+    assert.match(image.headers['content-type'], /image\/jpeg/);
+    assert.ok(image.body.length > 0);
+  }
+  const kontaktImage = await request(port, '/guia-assets/kontakt_passo1.png');
+  assert.equal(kontaktImage.status, 200);
+  assert.match(kontaktImage.headers['content-type'], /image\/png/);
+  assert.ok(kontaktImage.body.length > 0);
 
   const pairing = await request(port, '/api/pairing', undefined, 'GET', {
     Origin: localOrigin,

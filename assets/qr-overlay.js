@@ -12,6 +12,14 @@
   #fdqr-btn.fdqr-rail:hover{filter:brightness(1.15)}
   #fdqr-btn.fdqr-rail kbd{margin-left:auto;font:500 10px ui-monospace,Menlo,monospace;opacity:.7;border:1px solid currentColor;border-radius:5px;padding:1px 5px}
   #fdqr-btn.fdqr-rail + .rail-footer{margin-top:10px}
+  .rail-footer[role=button]{cursor:pointer}
+  .rail-footer[role=button]:focus-visible{outline:2px solid #2fe0c0;outline-offset:3px}
+  .fd-guide-dialog{box-sizing:border-box;width:min(1080px,94vw);height:min(820px,90vh);max-width:none;max-height:none;padding:0;overflow:hidden;border:1px solid #2a3d3b;border-radius:18px;background:#0b0e11;color:#eef8f6;box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  .fd-guide-dialog::backdrop{background:rgba(5,12,11,.72)}
+  .fd-guide-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid #2a3d3b;font:600 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  .fd-guide-close{border:1px solid #2a5b50;border-radius:8px;background:#13201f;color:#eef8f6;padding:8px 12px;font:inherit;cursor:pointer}
+  .fd-guide-close:focus-visible{outline:2px solid #2fe0c0;outline-offset:2px}
+  .fd-guide-dialog iframe{display:block;width:100%;height:calc(100% - 58px);border:0;background:#0b0e11}
   #fdqr-btn.fdqr-float{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;
     font:600 12px -apple-system,sans-serif;color:var(--brand,#2fe0c0);background:#13201f;border:1px solid var(--brand,#2fe0c0);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.45)}
   #fdqr-btn.fdqr-float kbd{display:none}
@@ -1458,6 +1466,32 @@
     }
   }
 
+  let guideDialog = null;
+  function openGuide() {
+    if (!guideDialog) {
+      guideDialog = document.createElement('dialog');
+      guideDialog.className = 'fd-guide-dialog';
+      guideDialog.setAttribute('aria-labelledby', 'fd-guide-title');
+      guideDialog.innerHTML =
+        '<div class="fd-guide-header"><span id="fd-guide-title">Guia rápido e MIDI Learn</span>' +
+        '<button type="button" class="fd-guide-close">Fechar</button></div>' +
+        '<iframe title="Guia rápido e MIDI Learn" src="/guia-midi-windows.html"></iframe>';
+      document.body.appendChild(guideDialog);
+      guideDialog
+        .querySelector('.fd-guide-close')
+        .addEventListener('click', () => guideDialog.close());
+      guideDialog.querySelector('iframe').addEventListener('load', (event) => {
+        const frameDocument = event.currentTarget.contentDocument;
+        if (frameDocument) {
+          frameDocument.addEventListener('keydown', (keyEvent) => {
+            if (keyEvent.key === 'Escape') guideDialog.close();
+          });
+        }
+      });
+    }
+    if (!guideDialog.open) guideDialog.showModal();
+  }
+
   function ensureButton() {
     const stage = !!document.querySelector('.stage-mode');
     const rail = document.querySelector('.page-rail');
@@ -1476,6 +1510,8 @@
       if (button.className !== 'fdqr-rail') button.className = 'fdqr-rail';
       const footer = rail.querySelector('.rail-footer');
       if (footer) {
+        footer.setAttribute('role', 'button');
+        footer.setAttribute('tabindex', '0');
         if (button.parentElement !== rail || button.nextElementSibling !== footer)
           rail.insertBefore(button, footer);
       } else if (button.parentElement !== rail) rail.appendChild(button);
@@ -1503,6 +1539,18 @@
   window.addEventListener('resize', schedule);
   ensureButton();
 
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.rail-footer[role="button"]')) openGuide();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (
+      (event.key === 'Enter' || event.key === ' ') &&
+      event.target.closest('.rail-footer[role="button"]')
+    ) {
+      event.preventDefault();
+      openGuide();
+    }
+  });
   window.__fdShowQr = open;
   document.addEventListener(
     'click',

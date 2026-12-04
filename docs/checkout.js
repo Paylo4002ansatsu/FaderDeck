@@ -72,6 +72,7 @@ function renderStatus() {
         : pendingOrder
           ? 'pending_payment'
           : 'ready';
+  statusBar.hidden = !currentUser;
   statusBar.dataset.state = state;
   const messages = {
     logged_out: 'Crie uma conta gratuita ou entre para vincular sua licença ao seu perfil.',
