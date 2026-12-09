@@ -92,12 +92,22 @@ for (const view of ['desktop', 'administration']) {
       );
       await email.fill('new@example.com');
       await password.fill('short');
-      await expect(page.getByText('A senha precisa ter pelo menos 8 caracteres.')).toBeVisible();
-      await password.fill('secure-password');
+      await expect(
+        page.getByText('A senha deve ter pelo menos 8 caracteres, com letras e números.'),
+      ).toBeVisible();
+      await password.fill('abcdefgh');
+      await expect(
+        page.getByText('A senha deve ter pelo menos 8 caracteres, com letras e números.'),
+      ).toBeVisible();
+      await password.fill('12345678');
+      await expect(
+        page.getByText('A senha deve ter pelo menos 8 caracteres, com letras e números.'),
+      ).toBeVisible();
+      await password.fill('abc12345');
       await confirm.fill('different-password');
       await expect(page.getByText('As senhas não coincidem.')).toBeVisible();
       expect(await confirm.evaluate((input) => input.checkValidity())).toBe(false);
-      await confirm.fill('secure-password');
+      await confirm.fill('abc12345');
       expect(await confirm.evaluate((input) => input.checkValidity())).toBe(true);
       await page.getByRole('button', { name: 'Criar conta e testar grátis' }).click();
       if (outcome === 'duplicate') {
@@ -128,7 +138,7 @@ for (const view of ['desktop', 'administration']) {
       await expect(email).toHaveValue('new@example.com');
       expect(calls[0]).toEqual({
         path: '/api/account/signup',
-        body: { email: 'new@example.com', password: 'secure-password' },
+        body: { email: 'new@example.com', password: 'abc12345' },
       });
     });
   }
@@ -449,6 +459,12 @@ test('desktop overlay completes recovery and supports retry and changing email',
   await expect(page.getByText('Código inválido ou expirado.')).toBeVisible();
   await page.getByRole('button', { name: 'Validar código' }).click();
   await expect(page.getByRole('button', { name: 'Salvar nova senha' })).toBeVisible();
+  await page.locator('#fdqr-reset-password').fill('abcdefgh');
+  await page.locator('#fdqr-reset-password-confirm').fill('abcdefgh');
+  await page.getByRole('button', { name: 'Salvar nova senha' }).click();
+  await expect(
+    page.getByText('A senha deve ter pelo menos 8 caracteres, com letras e números.'),
+  ).toBeVisible();
   await page.locator('#fdqr-reset-password').fill('password123');
   await page.locator('#fdqr-reset-password-confirm').fill('different123');
   await page.getByRole('button', { name: 'Salvar nova senha' }).click();
@@ -511,6 +527,12 @@ test('administration recovery advances and returns to a usable login form', asyn
   await codeInput.fill('12345678');
   await page.getByRole('button', { name: 'Validar código' }).click();
   await expect(page.getByRole('button', { name: 'Salvar nova senha' })).toBeVisible();
+  await page.locator('#account-reset-new-password').fill('12345678');
+  await page.locator('#account-reset-confirm-password').fill('12345678');
+  await page.getByRole('button', { name: 'Salvar nova senha' }).click();
+  await expect(
+    page.getByText('A senha deve ter pelo menos 8 caracteres, com letras e números.'),
+  ).toBeVisible();
   await page.locator('#account-reset-new-password').fill('password123');
   await page.locator('#account-reset-confirm-password').fill('password123');
   await page.getByRole('button', { name: 'Salvar nova senha' }).click();

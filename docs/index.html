@@ -165,7 +165,7 @@
         <input id="checkout-auth-email" name="email" type="email" autocomplete="username" required>
         <label id="checkout-password-label" for="checkout-auth-password">Crie uma senha</label>
         <input id="checkout-auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required>
-        <small id="checkout-password-note">Mínimo de 8 caracteres. A senha nunca é enviada ao provedor de pagamento.</small>
+        <small id="checkout-password-note">Use pelo menos 8 caracteres, com letras e números. Símbolos são opcionais. A senha nunca é enviada ao provedor de pagamento.</small>
         </div>
         <p class="checkout-privacy">Dados usados para conta e compra. Para acessar ou solicitar exclusão, escreva a <a href="mailto:faderdeck@gmail.com">faderdeck@gmail.com</a>. <a href="privacidade.html" target="_blank" rel="noopener">Privacidade</a> · <a href="reembolso.html" target="_blank" rel="noopener">Reembolso</a> · <a href="termos.html" target="_blank" rel="noopener">Termos de uso</a></p>
         <label id="checkout-terms-wrap" class="checkout-terms"><input id="checkout-terms" type="checkbox" required><span>Li e aceito os <a href="termos.html" target="_blank" rel="noopener">Termos de uso</a> e a <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a>.</span></label>
@@ -187,7 +187,7 @@
       <button id="password-recovery-close" class="checkout-modal-close" type="button" aria-label="Fechar recuperação de senha">×</button>
       <span class="eyebrow">SEGURANÇA DA CONTA</span>
       <h2 id="password-recovery-title">Definir nova senha</h2>
-      <p>Escolha uma senha com pelo menos 8 caracteres para sua conta FaderDeck.</p>
+      <p>Escolha uma senha com pelo menos 8 caracteres, incluindo letras e números. Símbolos são opcionais.</p>
       <form id="password-recovery-form">
         <label for="new-password">Nova senha</label>
         <input
@@ -196,6 +196,8 @@
           type="password"
           autocomplete="new-password"
           minlength="8"
+          pattern="(?=.*[a-zA-Z])(?=.*[0-9]).{8,}"
+          title="Use pelo menos 8 caracteres, com letras e números."
           required
         >
         <label for="confirm-new-password">Confirmar nova senha</label>

@@ -100,6 +100,9 @@ recoveryModal.addEventListener('keydown', (event) =>
 
 function callbackFailureMessage(error) {
   const message = String(error?.message || '').toLowerCase();
+  if (error?.code === 'weak_password' || /password should be|weak password/.test(message)) {
+    return 'Use pelo menos 8 caracteres, com letras e números.';
+  }
   if (/expired|invalid|otp|token|code/.test(message)) return invalidLinkMessage;
   return 'Não foi possível processar o link. Verifique sua conexão e, se necessário, solicite outro pelo aplicativo FaderDeck.';
 }

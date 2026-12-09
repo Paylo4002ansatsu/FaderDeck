@@ -213,7 +213,7 @@
     // Passwords that do not meet these character requirements are rejected. An empty string disables
     // character-class requirements; supported non-empty values are `letters_digits`,
     // `lower_upper_letters_digits`, and `lower_upper_letters_digits_symbols`.
-    "password_requirements": "",
+    "password_requirements": "letters_digits",
 
     // Configure passkey sign-ins.
     // "passkey": {

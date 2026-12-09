@@ -20,7 +20,7 @@ e as funções correspondentes também foram implantadas no projeto vinculado.
   antigas como `config.toml`. Por isso, o JSONC existente foi preservado em vez de
   criar um segundo arquivo de configuração concorrente.
 - A configuração local permite novos cadastros, exige confirmação de e-mail,
-  aceita senhas de no mínimo 8 caracteres sem requisito de composição e exige
+  exige senhas de no mínimo 8 caracteres com letras e números, sem exigir símbolos, e exige
   reautenticação para alterações seguras de senha. Isto não altera
   a configuração hospedada; revise e configure essas opções separadamente no painel
   do projeto remoto antes de disponibilizar o fluxo de Auth hospedado.

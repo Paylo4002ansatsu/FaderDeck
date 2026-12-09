@@ -61,7 +61,7 @@ test('Supabase setup documents secure configuration and the approved schema migr
   assert.match(envExample, /Never expose this variable/);
   assert.match(config, /"enable_signup": true/);
   assert.match(config, /"minimum_password_length": 8/);
-  assert.match(config, /"password_requirements": ""/);
+  assert.match(config, /"password_requirements": "letters_digits"/);
   assert.match(config, /"enable_confirmations": true/);
   assert.match(config, /"otp_expiry": 3600/);
   assert.match(config, /"secure_password_change": true/);

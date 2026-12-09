@@ -794,7 +794,7 @@ test('signup starts a trial immediately when Supabase returns a session', async 
       },
       async signUpWithEmailAndPassword(email, password) {
         assert.equal(email, 'new@example.com');
-        assert.equal(password, 'new-password');
+        assert.equal(password, 'new-password1');
         session = {
           access_token: 'signup-access-token',
           refresh_token: 'signup-refresh-token',
@@ -816,7 +816,7 @@ test('signup starts a trial immediately when Supabase returns a session', async 
   const response = await request(
     fixture,
     '/api/account/signup',
-    { email: 'new@example.com', password: 'new-password' },
+    { email: 'new@example.com', password: 'new-password1' },
     'POST',
   );
 
@@ -850,7 +850,7 @@ test('signup asks users to confirm email when Supabase returns no session', asyn
   const response = await request(
     fixture,
     '/api/account/signup',
-    { email: 'confirm@example.com', password: 'new-password' },
+    { email: 'confirm@example.com', password: 'new-password1' },
     'POST',
   );
 
@@ -878,7 +878,7 @@ test('signup confirms account creation even when a session lookup is unavailable
   const response = await request(
     fixture,
     '/api/account/signup',
-    { email: 'new@example.com', password: 'secure-password' },
+    { email: 'new@example.com', password: 'secure-password1' },
     'POST',
   );
   assert.equal(response.status, 200);
@@ -932,7 +932,7 @@ for (const [upstream, status, code, message] of [
     const response = await request(
       fixture,
       '/api/account/signup',
-      { email: 'new@example.com', password: 'secure-password' },
+      { email: 'new@example.com', password: 'secure-password1' },
       'POST',
     );
     assert.equal(response.status, status);
@@ -969,7 +969,7 @@ test('signup succeeds on a previously used machine while retaining its expired t
   const response = await request(
     fixture,
     '/api/account/signup',
-    { email: 'new@example.com', password: 'secure-password' },
+    { email: 'new@example.com', password: 'secure-password1' },
     'POST',
   );
   assert.equal(response.status, 200);
@@ -979,23 +979,27 @@ test('signup succeeds on a previously used machine while retaining its expired t
   assert.equal(response.body.entitlement.expires_at, '2026-01-01T00:00:00.000Z');
 });
 
-test('signup validates short passwords and resends confirmation to the supplied email', async (t) => {
+test('signup validates password requirements and resends confirmation to the supplied email', async (t) => {
   const calls = [];
   const fixture = await createFixture({
     supabaseClient: {
       isSupabaseConfigured: () => true,
-      signUpWithEmailAndPassword: async () => assert.fail('short password must not reach Auth'),
+      signUpWithEmailAndPassword: async () => assert.fail('invalid password must not reach Auth'),
       resendSignupConfirmation: async (email) => calls.push(email),
     },
   });
   t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
-  const short = await request(
-    fixture,
-    '/api/account/signup',
-    { email: 'new@example.com', password: 'short' },
-    'POST',
-  );
-  assert.equal(short.body.code, 'WEAK_PASSWORD');
+  for (const password of ['abc1234', 'abcdefgh', '12345678', '!!!!!123']) {
+    const result = await request(
+      fixture,
+      '/api/account/signup',
+      { email: 'new@example.com', password },
+      'POST',
+    );
+    assert.equal(result.status, 400);
+    assert.equal(result.body.code, 'WEAK_PASSWORD');
+    assert.match(result.body.error, /8 caracteres, com letras e números/);
+  }
   const resend = await request(
     fixture,
     '/api/account/signup/resend',
@@ -1004,6 +1008,40 @@ test('signup validates short passwords and resends confirmation to the supplied 
   );
   assert.equal(resend.status, 200);
   assert.deepEqual(calls, ['new@example.com']);
+});
+
+test('signup and recovery accept eight characters with letters and digits, with or without symbols', async (t) => {
+  const calls = [];
+  const fixture = await createFixture({
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      signUpWithEmailAndPassword: async (_email, password) => {
+        calls.push(password);
+        return { session: null };
+      },
+      updateUser: async ({ password }) => calls.push(password),
+      signOutRecovery: async () => {},
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+
+  for (const password of ['abc12345', 'Abc123!@']) {
+    const signup = await request(
+      fixture,
+      '/api/account/signup',
+      { email: 'new@example.com', password },
+      'POST',
+    );
+    const reset = await request(
+      fixture,
+      '/api/account/reset-password/confirm',
+      { password },
+      'POST',
+    );
+    assert.equal(signup.status, 200);
+    assert.equal(reset.status, 200);
+  }
+  assert.deepEqual(calls, ['abc12345', 'abc12345', 'Abc123!@', 'Abc123!@']);
 });
 
 test('password reset delegates to Supabase without revealing account existence', async (t) => {
@@ -1174,7 +1212,7 @@ test('password confirm endpoint updates password and signs out', async (t) => {
   ]);
 });
 
-test('password confirm rejects passwords shorter than 8 characters', async (t) => {
+test('password confirm rejects passwords missing length, letters or digits', async (t) => {
   const fixture = await createFixture({
     supabaseClient: {
       isSupabaseConfigured: () => true,
@@ -1182,15 +1220,16 @@ test('password confirm rejects passwords shorter than 8 characters', async (t) =
   });
   t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
 
-  const response = await request(
-    fixture,
-    '/api/account/reset-password/confirm',
-    { password: 'short' },
-    'POST',
-  );
-
-  assert.equal(response.status, 400);
-  assert.match(response.body.error, /8 caracteres/);
+  for (const password of ['abc1234', 'abcdefgh', '12345678', '!!!!!123']) {
+    const response = await request(
+      fixture,
+      '/api/account/reset-password/confirm',
+      { password },
+      'POST',
+    );
+    assert.equal(response.status, 400);
+    assert.match(response.body.error, /8 caracteres, com letras e números/);
+  }
 });
 
 test('update status route returns the injected release-check result', async (t) => {

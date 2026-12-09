@@ -691,8 +691,8 @@
       function updateSignupValidation() {
         if (authMode !== 'signup') return;
         const text =
-          password.value && password.value.length < 8
-            ? 'A senha precisa ter pelo menos 8 caracteres.'
+          password.value && !isValidNewPassword(password.value)
+            ? 'A senha deve ter pelo menos 8 caracteres, com letras e números.'
             : confirmPassword.value && password.value !== confirmPassword.value
               ? 'As senhas não coincidem.'
               : '';
@@ -707,11 +707,14 @@
           message.hidden = false;
         } else if (
           message.textContent === 'As senhas não coincidem.' ||
-          message.textContent === 'A senha precisa ter pelo menos 8 caracteres.'
+          message.textContent === 'A senha deve ter pelo menos 8 caracteres, com letras e números.'
         ) {
           message.textContent = '';
           message.hidden = true;
         }
+      }
+      function isValidNewPassword(value) {
+        return value.length >= 8 && /[a-zA-Z]/.test(value) && /[0-9]/.test(value);
       }
       function clearAuthErrorOnInput() {
         if (message.classList.contains('fdqr-access-error')) {
@@ -747,13 +750,13 @@
             ? 'Recuperar acesso'
             : 'Bem-vindo de volta';
         accountMessage.textContent = signingUp
-          ? 'Cadastre-se para liberar seu teste grátis de 7 dias.'
+          ? 'Cadastre-se para liberar seu teste grátis de 7 dias. Use pelo menos 8 caracteres, com letras e números; símbolos são opcionais.'
           : resetting
             ? resetStep === 1
               ? 'Informe o e-mail da sua conta.'
               : resetStep === 2
                 ? 'Digite o código enviado para o seu e-mail.'
-                : 'Defina uma nova senha para sua conta.'
+                : 'Use pelo menos 8 caracteres, com letras e números; símbolos são opcionais.'
             : 'Entre com o e-mail da sua conta para ativar o FaderDeck.';
         emailLabel.hidden = resetting && resetStep !== 1;
         email.disabled = emailLabel.hidden;
@@ -884,6 +887,12 @@
         message.hidden = true;
         message.classList.remove('fdqr-access-error');
         message.classList.add('fdqr-access-success');
+        if (signingUp && !isValidNewPassword(password.value)) {
+          message.textContent = 'A senha deve ter pelo menos 8 caracteres, com letras e números.';
+          message.classList.add('fdqr-access-error');
+          message.hidden = false;
+          return;
+        }
         if (signingUp && password.value !== confirmPassword.value) {
           confirmPassword.setCustomValidity('As senhas não coincidem.');
           confirmPassword.reportValidity();
@@ -896,6 +905,12 @@
         confirmPassword.setCustomValidity('');
         if (resetting && resetStep === 2 && !/^\d{6,8}$/.test(code.value)) {
           message.textContent = 'O código deve conter de 6 a 8 dígitos numéricos.';
+          message.classList.add('fdqr-access-error');
+          message.hidden = false;
+          return;
+        }
+        if (resetting && resetStep === 3 && !isValidNewPassword(newPassword.input.value)) {
+          message.textContent = 'A senha deve ter pelo menos 8 caracteres, com letras e números.';
           message.classList.add('fdqr-access-error');
           message.hidden = false;
           return;

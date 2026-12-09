@@ -347,13 +347,13 @@ function setAccountMode(mode, { clearFeedback = false } = {}) {
       ? 'Recuperar acesso'
       : 'Bem-vindo de volta';
   accountDescriptionElement.textContent = isSignup
-    ? 'Cadastre-se para liberar seu teste grátis de 7 dias.'
+    ? 'Cadastre-se para liberar seu teste grátis de 7 dias. Use pelo menos 8 caracteres, com letras e números; símbolos são opcionais.'
     : isReset
       ? resetFlowState.step === 1
         ? 'Informe o e-mail da sua conta.'
         : resetFlowState.step === 2
           ? 'Digite o código enviado para o seu e-mail.'
-          : 'Defina uma nova senha para sua conta.'
+          : 'Use pelo menos 8 caracteres, com letras e números; símbolos são opcionais.'
       : 'Entre com o e-mail da sua conta para ativar o FaderDeck.';
   document.querySelector('#account-login-submit').textContent = isSignup
     ? 'Criar conta e testar grátis'
@@ -465,8 +465,11 @@ document.querySelector('#account-login').addEventListener('submit', async (event
         return;
       }
 
-      if (newPassword.length < 8) {
-        showAccountFeedbackBanner('A senha deve ter no mínimo 8 caracteres.', 'error');
+      if (!isValidNewPassword(newPassword)) {
+        showAccountFeedbackBanner(
+          'A senha deve ter pelo menos 8 caracteres, com letras e números.',
+          'error',
+        );
         return;
       }
 
@@ -501,6 +504,13 @@ document.querySelector('#account-login').addEventListener('submit', async (event
 
   const loadingText = isSignup ? 'Criando conta…' : 'Entrando…';
 
+  if (isSignup && !isValidNewPassword(passwordInput.value)) {
+    showAccountFeedbackBanner(
+      'A senha deve ter pelo menos 8 caracteres, com letras e números.',
+      'error',
+    );
+    return;
+  }
   if (isSignup && passwordInput.value !== confirmPasswordInput.value) {
     confirmPasswordInput.setCustomValidity('As senhas não coincidem.');
     confirmPasswordInput.reportValidity();
@@ -579,6 +589,10 @@ document.querySelector('#account-mode-signup').addEventListener('click', () => {
   setAccountMode('signup', { clearFeedback: true });
 });
 
+function isValidNewPassword(password) {
+  return password.length >= 8 && /[a-zA-Z]/.test(password) && /[0-9]/.test(password);
+}
+
 function updateSignupValidation() {
   if (accountMode !== 'signup') return;
   const password = document.querySelector('#account-login-password').value;
@@ -586,15 +600,16 @@ function updateSignupValidation() {
   const mismatch = confirmation.value && confirmation.value !== password;
   confirmation.setCustomValidity(mismatch ? 'As senhas não coincidem.' : '');
   const message =
-    password && password.length < 8
-      ? 'A senha precisa ter pelo menos 8 caracteres.'
+    password && !isValidNewPassword(password)
+      ? 'A senha deve ter pelo menos 8 caracteres, com letras e números.'
       : mismatch
         ? 'As senhas não coincidem.'
         : '';
   if (message) showAccountFeedbackBanner(message, 'error');
   else if (
     accountFeedbackBannerElement.textContent === 'As senhas não coincidem.' ||
-    accountFeedbackBannerElement.textContent === 'A senha precisa ter pelo menos 8 caracteres.'
+    accountFeedbackBannerElement.textContent ===
+      'A senha deve ter pelo menos 8 caracteres, com letras e números.'
   )
     clearAccountFeedbackBanner();
 }

@@ -24,6 +24,16 @@ const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 const TOKEN_ROTATION_HEADER = 'x-faderdeck-admin';
 const TOKEN_ROTATION_HEADER_VALUE = 'rotate-token';
 const ENTITLEMENT_REQUIRED = 'ENTITLEMENT_REQUIRED';
+const PASSWORD_REQUIREMENTS = 'A senha deve ter pelo menos 8 caracteres, com letras e números.';
+
+function isValidNewPassword(password) {
+  return (
+    typeof password === 'string' &&
+    password.length >= 8 &&
+    /[a-zA-Z]/.test(password) &&
+    /[0-9]/.test(password)
+  );
+}
 
 function sendJson(response, status, payload) {
   response.writeHead(status, {
@@ -68,7 +78,7 @@ function signupErrorResponse(error) {
     return {
       status: 400,
       code: 'WEAK_PASSWORD',
-      error: 'A senha não atende aos requisitos de segurança. Use pelo menos 8 caracteres.',
+      error: PASSWORD_REQUIREMENTS,
     };
   }
   if (code === 'email_address_invalid' || /invalid email|email address.*invalid/.test(message)) {
@@ -751,10 +761,10 @@ function createHttpHandler({
           ) {
             return sendJson(response, 400, { error: 'E-mail e senha são obrigatórios.' });
           }
-          if (body.password.length < 8) {
+          if (!isValidNewPassword(body.password)) {
             return sendJson(response, 400, {
               code: 'WEAK_PASSWORD',
-              error: 'A senha precisa ter pelo menos 8 caracteres.',
+              error: PASSWORD_REQUIREMENTS,
             });
           }
 
@@ -891,9 +901,9 @@ function createHttpHandler({
           if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return sendJson(response, 400, { error: 'O corpo deve ser um objeto JSON.' });
           }
-          if (typeof body.password !== 'string' || body.password.length < 8) {
+          if (!isValidNewPassword(body.password)) {
             return sendJson(response, 400, {
-              error: 'A senha deve ter no mínimo 8 caracteres.',
+              error: PASSWORD_REQUIREMENTS,
             });
           }
           try {

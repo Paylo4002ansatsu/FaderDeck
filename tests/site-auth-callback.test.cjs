@@ -74,6 +74,9 @@ function createCheckoutFixture({ session = null, orders = [], search = '' } = {}
     getAttribute() {
       return null;
     }
+    removeAttribute(name) {
+      delete this[name];
+    }
     click() {
       return this.fire('click');
     }
@@ -374,6 +377,23 @@ function visibleActions(elements) {
 }
 
 const confirmedUser = { id: 'user', email: 'buyer@example.com', email_confirmed_at: 'confirmed' };
+
+test('password composition applies to signup and recovery but not existing-account login', async () => {
+  const fixture = createCheckoutFixture();
+  const password = fixture.elements.get('#checkout-auth-password');
+  await fixture.plans[0].fire('click');
+  const recoveryPattern = html.match(/id="new-password"[\s\S]*?pattern="([^"]+)"/)?.[1];
+  assert.ok(recoveryPattern);
+  assert.equal(password.pattern, recoveryPattern);
+  const pattern = new RegExp(`^(?:${recoveryPattern})$`);
+  for (const value of ['abc1234', 'abcdefgh', '12345678', '!!!!!123']) {
+    assert.equal(pattern.test(value), false, value);
+  }
+  for (const value of ['abc12345', 'Abc123!@']) assert.equal(pattern.test(value), true, value);
+  await fixture.elements.get('#checkout-auth-mode').fire('click');
+  assert.equal(password.pattern, undefined);
+  assert.equal(password.minLength, 0);
+});
 
 test('checkout bar displays logged-out, unconfirmed and ready states exclusively', async () => {
   const fixture = createCheckoutFixture();

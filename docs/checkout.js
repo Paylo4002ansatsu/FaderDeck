@@ -144,6 +144,14 @@ function setAuthMode(mode) {
   terms.required = needsAcceptance;
   terms.disabled = !needsAcceptance;
   authPassword.autocomplete = signingUp ? 'new-password' : 'current-password';
+  authPassword.minLength = signingUp && !loggedIn ? 8 : 0;
+  if (signingUp && !loggedIn) {
+    authPassword.pattern = '(?=.*[a-zA-Z])(?=.*[0-9]).{8,}';
+    authPassword.title = 'Use pelo menos 8 caracteres, com letras e números.';
+  } else {
+    authPassword.removeAttribute('pattern');
+    authPassword.removeAttribute('title');
+  }
   document.querySelector('#checkout-password-label').textContent = signingUp
     ? 'Crie uma senha'
     : 'Senha';
@@ -200,8 +208,8 @@ function authErrorMessage(error) {
     /already registered|user already exists/.test(message)
   )
     return 'Este e-mail já possui uma conta cadastrada. Faça login para continuar ou fazer upgrade.';
-  if (/password should be|weak password/.test(message))
-    return 'A senha não atende aos requisitos de segurança da conta.';
+  if (error?.code === 'weak_password' || /password should be|weak password/.test(message))
+    return 'Use pelo menos 8 caracteres, com letras e números.';
   return error?.message || 'Não foi possível autenticar. Tente novamente.';
 }
 
