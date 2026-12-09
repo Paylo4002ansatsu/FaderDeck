@@ -19,12 +19,14 @@ e as funções correspondentes também foram implantadas no projeto vinculado.
   confirma que `supabase init --force` substitui esse arquivo e remove configurações
   antigas como `config.toml`. Por isso, o JSONC existente foi preservado em vez de
   criar um segundo arquivo de configuração concorrente.
-- A configuração local tem `auth.enable_signup = false`, confirmação de e-mail
-  obrigatória e requisitos reforçados para senhas e troca de senha. Isto não altera
+- A configuração local permite novos cadastros, exige confirmação de e-mail,
+  aceita senhas de no mínimo 8 caracteres sem requisito de composição e exige
+  reautenticação para alterações seguras de senha. Isto não altera
   a configuração hospedada; revise e configure essas opções separadamente no painel
-  do projeto remoto antes de habilitar Auth.
-- A expiração dos OTPs de e-mail é de 86400 segundos (`auth.email.otp_expiry`,
-  correspondente a `mailer_otp_exp` no Auth remoto); esse prazo também afeta
+  do projeto remoto antes de disponibilizar o fluxo de Auth hospedado.
+- Na configuração local, a expiração dos OTPs de e-mail é de 3600 segundos
+  (`auth.email.otp_expiry`; o parâmetro equivalente no Auth hospedado é `mailer_otp_exp`);
+  esse prazo também afeta
   outros fluxos de e-mail, como recuperação de senha.
 - O projeto Supabase remoto aparece vinculado neste checkout e a CLI autenticada
   consegue listá-lo como `ACTIVE_HEALTHY`. A migration foi aplicada ao projeto

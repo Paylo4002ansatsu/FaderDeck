@@ -16,3 +16,11 @@ RPC `fulfill_infinitepay_payment` valida o valor registrado e cria a order e a
 licença de forma atômica, encerrando os trials e tornando notificações
 duplicadas idempotentes. Execute `npm run test:db` antes de aplicar ao projeto
 remoto.
+
+`20261208000000_account_anonymization.sql` permite desvincular pedidos de
+pagamento da conta e adiciona uma RPC exclusiva para `service_role` que remove
+identificadores de dispositivos, trials e e-mails, preservando registros
+comerciais anonimizados. A Edge Function `account-delete` valida o JWT do titular,
+executa a anonimização e então remove o usuário pelo Auth Admin API. O teste
+pgTAP `account_anonymization.test.sql` cobre a retenção mínima e a exclusão sem
+violação de chave estrangeira.

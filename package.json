@@ -28,6 +28,7 @@
     "dist:universal": "electron-builder --mac dmg zip --universal",
     "dist:win": "electron-builder --win nsis",
     "dev:site": "vite --config vite.config.mjs",
+    "build": "npm run build:site",
     "build:site": "vite build --config vite.config.mjs"
   },
   "dependencies": {

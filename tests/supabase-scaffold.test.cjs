@@ -31,6 +31,14 @@ test('Supabase setup documents secure configuration and the approved schema migr
     path.join(root, 'supabase/migrations', paymentMigrationFile),
     'utf8',
   );
+  const anonymizationMigration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261208000000_account_anonymization.sql'),
+    'utf8',
+  );
+  const accountDeleteFunction = fs.readFileSync(
+    path.join(root, 'supabase/functions/account-delete/index.ts'),
+    'utf8',
+  );
   const functionFiles = fs
     .readdirSync(path.join(root, 'supabase/functions'))
     .filter((name) => name !== 'README.md');
@@ -51,10 +59,11 @@ test('Supabase setup documents secure configuration and the approved schema migr
   assert.match(envExample, /^INFINITEPAY_HANDLE=$/m);
   assert.match(envExample, /Server-only/);
   assert.match(envExample, /Never expose this variable/);
-  assert.match(config, /"enable_signup": false/);
+  assert.match(config, /"enable_signup": true/);
   assert.match(config, /"minimum_password_length": 8/);
-  assert.match(config, /"password_requirements": "lower_upper_letters_digits_symbols"/);
+  assert.match(config, /"password_requirements": ""/);
   assert.match(config, /"enable_confirmations": true/);
+  assert.match(config, /"otp_expiry": 3600/);
   assert.match(config, /"secure_password_change": true/);
   assert.match(config, /"require_current_password": true/);
   const seedConfig = config.match(/"seed": \{([\s\S]*?)\n\s{4}\},/)?.[1];
@@ -72,9 +81,11 @@ test('Supabase setup documents secure configuration and the approved schema migr
   assert.match(functionNotes, /license-validate/);
   assert.match(functionNotes, /create-checkout/);
   assert.match(functionNotes, /infinitepay-webhook/);
+  assert.match(functionNotes, /account-delete/);
   assert.ok(migrationFiles.includes('20261127000000_device_licensing.sql'));
   assert.ok(migrationFiles.includes(initialMigrationFile));
   assert.ok(migrationFiles.includes(paymentMigrationFile));
+  assert.ok(migrationFiles.includes('20261208000000_account_anonymization.sql'));
   assert.match(initialMigrationFile, /^\d{14}_initial_commercial_schema\.sql$/);
   assert.match(privilegeMigrationFile, /^\d{14}_restrict_is_admin_anon_execution\.sql$/);
   for (const table of ['customers', 'orders', 'licenses', 'devices', 'trials', 'admin_profiles']) {
@@ -93,12 +104,21 @@ test('Supabase setup documents secure configuration and the approved schema migr
     paymentMigration,
     /GRANT EXECUTE ON FUNCTION public\.fulfill_infinitepay_payment[\s\S]+TO service_role/,
   );
+  assert.match(anonymizationMigration, /ON DELETE SET NULL/);
+  assert.match(
+    anonymizationMigration,
+    /GRANT EXECUTE ON FUNCTION public\.anonymize_account_data\(uuid\) TO service_role/,
+  );
+  assert.match(accountDeleteFunction, /auth\.getUser\(tokenMatch\[1\]\)/);
+  assert.match(accountDeleteFunction, /rpc\('anonymize_account_data'/);
+  assert.match(accountDeleteFunction, /auth\.admin\.deleteUser\(data\.user\.id\)/);
   assert.match(migration, /GRANT SELECT ON TABLE[\s\S]+TO authenticated;/);
   assert.match(migration, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE[\s\S]+TO service_role;/);
   assert.doesNotMatch(migration, /(?:CREATE|GRANT)[\s\S]*?\bTO anon\b/);
   assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL)[^;]* TO authenticated;/);
   assert.deepEqual(functionFiles.sort(), [
     '_shared',
+    'account-delete',
     'create-checkout',
     'device-remove',
     'infinitepay-webhook',

@@ -37,6 +37,11 @@ A chave privilegiada deve permanecer exclusivamente no servidor.
   Cooldowns começam a ser registrados após esta migration: o histórico anterior
   não permite reconstruir com segurança todas as transferências. Um Solo sem
   dispositivo ativo, mas com histórico de remoção, recupera seu último vínculo.
+- `account-delete` (POST): exige JWT Supabase válido e deriva o usuário
+  exclusivamente de `auth.getUser()`. A função usa `service_role` apenas no
+  servidor, anonimiza o cadastro e os vínculos não fiscais em uma transação,
+  cancela checkouts pendentes, preserva dados comerciais anonimizados e remove
+  a conta pelo Auth Admin API. Não envie `user_id` no corpo da requisição.
 - `create-checkout` (POST): exige JWT válido, e-mail confirmado e `x-app-version` dentro da versão
   mínima suportada. Aceita somente `solo` ou `multi`, grava um pedido pendente e
   cria um link de pagamento único, válido por uma hora, com valores fixos em centavos e Pix
