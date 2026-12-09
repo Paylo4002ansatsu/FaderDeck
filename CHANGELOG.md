@@ -3,6 +3,19 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.17
+
+### Destaques para você
+
+- Abra o guia rápido no aplicativo e consulte a configuração ilustrada do REAPER.
+- Consulte as instruções de MIDI para ChurchDAW, Kontakt e REAPER no site e no desktop.
+- Cadastre ou redefina sua senha com pelo menos oito caracteres, letras e números.
+
+### Correções & Arquitetura
+
+- Atualização das orientações de privacidade e das regras de autenticação locais.
+- Testes do guia no painel desktop, do checkout e das imagens distribuídas no aplicativo e no site.
+
 ## 1.0.16
 
 ### Destaques para você

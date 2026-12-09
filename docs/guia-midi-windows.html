@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b0e11" />
     <meta
       name="description"
-      content="Tutorial visual do FaderDeck no Windows: instalar o loopMIDI e mapear faders no ChurchDAW e no Kontakt."
+      content="Tutorial visual do FaderDeck: configurar MIDI no ChurchDAW, Kontakt e REAPER e instalar o loopMIDI no Windows."
     />
     <title>Guia MIDI para Windows · FaderDeck</title>
     <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon" sizes="32x32" />
@@ -34,7 +34,7 @@
         <h1>GUIA VISUAL · WINDOWS</h1>
         <p>
           Tutorial passo a passo para instalar o loopMIDI, criar a porta virtual FaderDeck e mapear
-          faders no ChurchDAW e no Kontakt.
+          faders no ChurchDAW, Kontakt e REAPER.
         </p>
       </section>
 
@@ -57,6 +57,7 @@
         <li><a href="#bandeja">3 · Iniciar com Windows</a></li>
         <li><a href="#faderdeck">4 · Conectar e tocar</a></li>
         <li><a href="#daws">Dicas de MIDI Learn</a></li>
+        <li><a href="#reaper">REAPER · Windows e macOS</a></li>
       </ul>
 
       <section class="step" id="download" aria-labelledby="download-title">
@@ -184,9 +185,8 @@
             celular para o QR Code. Computador e celular devem estar no mesmo Wi-Fi.
           </li>
           <li>
-            O FaderDeck no PC detecta automaticamente a porta <code>FaderDeck</code>. Na sua DAW
-            (por exemplo, Reaper, Ableton Live ou Kontakt), ative a entrada MIDI
-            <code>FaderDeck</code>.
+            O FaderDeck no PC detecta automaticamente a porta <code>FaderDeck</code>. No ChurchDAW,
+            Kontakt ou REAPER, ative a entrada MIDI <code>FaderDeck</code>.
           </li>
         </ol>
         <div class="callout">
@@ -206,8 +206,12 @@
         <p>
           Se a DAW já estava aberta quando você criou a porta, feche-a e abra novamente. Alguns
           programas só atualizam a lista de dispositivos MIDI na inicialização. Por enquanto, os
-          softwares com configuração documentada são <strong>ChurchDAW</strong> e
-          <strong>Kontakt</strong>. Selecione a entrada <strong>FaderDeck</strong>.
+          softwares suportados são <strong>ChurchDAW</strong>, <strong>Kontakt</strong> e
+          <strong>REAPER</strong>. Selecione a entrada <strong>FaderDeck</strong>.
+        </p>
+        <p>
+          Guias: <a href="#churchdaw">ChurchDAW</a> · <a href="#kontakt">Kontakt</a> ·
+          <a href="#reaper">REAPER</a>
         </p>
 
         <aside class="mapping-tip" id="dica-midi-learn" aria-labelledby="mapping-tip-title">
@@ -322,6 +326,159 @@
           </ol>
         </section>
 
+        <section class="daw-section" id="reaper" aria-labelledby="reaper-title">
+          <h3 id="reaper-title">REAPER</h3>
+          <div class="callout warn">
+            <strong>Pré-requisito:</strong> Abra o FaderDeck no computador antes de abrir o REAPER.
+            No Windows, mantenha também o loopMIDI aberto com a porta <code>FaderDeck</code> ativa.
+            Se o REAPER já estiver aberto, feche-o e abra-o novamente.
+          </div>
+          <ol>
+            <li>
+              <strong>Crie pelo menos uma track ativa:</strong> crie ao menos uma faixa no projeto
+              antes de mapear os faders. Os números das ações de volume correspondem à ordem das
+              tracks no projeto.
+              <figure>
+                <div class="figure-top"><span class="real">Captura real · REAPER</span></div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper-inicio.png"
+                    alt="Projeto do REAPER com a primeira track e seu canal no mixer destacados."
+                    width="1254"
+                    height="1730"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Passo 1: crie uma track antes de mapear seu volume.</figcaption>
+              </figure>
+            </li>
+            <li>
+              <strong>Abra as configurações:</strong> clique em <strong>Options</strong> no menu
+              superior e depois em <strong>Settings...</strong> no macOS ou
+              <strong>Preferences...</strong> no Windows. Use também <kbd>Cmd+,</kbd> no macOS ou
+              <kbd>Ctrl+P</kbd> no Windows.
+              <figure>
+                <div class="figure-top"><span class="real">Captura real · menu Options</span></div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper1.png"
+                    alt="Menu Options destacado na barra superior do REAPER."
+                    width="2876"
+                    height="1250"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Passo 2: abra o menu Options.</figcaption>
+              </figure>
+              <figure>
+                <div class="figure-top"><span class="real">Captura real · Settings</span></div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper2.png"
+                    alt="Menu Options do REAPER com Settings destacado no macOS."
+                    width="1960"
+                    height="970"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Escolha Settings no macOS ou Preferences no Windows.</figcaption>
+              </figure>
+            </li>
+            <li>
+              <strong>Ative a entrada MIDI do FaderDeck:</strong> em
+              <strong>Audio → MIDI Inputs</strong>, dê um duplo clique em <code>FaderDeck</code> e
+              marque as três primeiras caixas: <em>Enable input from this device</em>,
+              <em>Include input from this device in 'All MIDI Inputs'</em> e
+              <em>Enable input for control messages</em>. Confirme com <strong>OK</strong> e depois
+              <strong>Apply / OK</strong>.
+              <figure>
+                <div class="figure-top"><span class="real">Captura real · entrada MIDI</span></div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper3.png"
+                    alt="Configuração de MIDI Inputs do REAPER com FaderDeck e as três primeiras opções de entrada marcadas."
+                    width="1584"
+                    height="972"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Passo 3: habilite a entrada e as mensagens de controle.</figcaption>
+              </figure>
+            </li>
+            <li>
+              <strong>Abra a lista de ações:</strong> clique em <strong>Actions</strong> e selecione
+              <strong>Show action list...</strong>, ou aperte <kbd>?</kbd>.
+              <figure>
+                <div class="figure-top"><span class="real">Captura real · Actions</span></div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper4.png"
+                    alt="Menu Actions do REAPER com Show action list destacado."
+                    width="1960"
+                    height="534"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Passo 4: abra a lista de ações.</figcaption>
+              </figure>
+            </li>
+            <li>
+              <strong>Escolha o controle de volume da track:</strong> filtre por
+              <code>Set volume for track</code> e escolha
+              <strong>Track: Set volume for track 01 (MIDI CC/OSC only)</strong>,
+              <strong>track 02</strong>, <strong>track 03</strong> e assim por diante. Cada número
+              corresponde à ordem das tracks no projeto; outros controles, como Mute, Solo e Pan,
+              também aparecem na lista.
+              <figure>
+                <div class="figure-top">
+                  <span class="real">Captura real · ações de volume</span>
+                </div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper5.png"
+                    alt="Lista de ações do REAPER com controles de volume para as tracks numeradas destacados."
+                    width="1280"
+                    height="932"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>Passo 5: escolha a ação correspondente à track.</figcaption>
+              </figure>
+            </li>
+            <li>
+              <strong>Vincule o fader do celular:</strong> selecione a ação desejada, por exemplo
+              <strong>track 01</strong>, e clique em <strong>Add...</strong>. Na janela
+              <strong>Keyboard/MIDI/OSC Input</strong>, mova o fader correspondente no FaderDeck
+              pelo celular ou tablet para mapear o CC MIDI. Confirme se necessário e teste o
+              controle.
+              <figure>
+                <div class="figure-top">
+                  <span class="real">Captura real · associação MIDI</span>
+                </div>
+                <div class="image-wrap">
+                  <img
+                    src="images/reaper6.png"
+                    alt="Janela Keyboard MIDI OSC Input do REAPER aberta pelo botão Add para associar um controle."
+                    width="1264"
+                    height="814"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <figcaption>
+                  Passo 6: mova o fader enquanto a janela de associação estiver aberta.
+                </figcaption>
+              </figure>
+            </li>
+          </ol>
+        </section>
+
         <div class="callout">
           <strong>Para testar um fader:</strong> use o mesmo modo de mapeamento da DAW e mova o
           fader depois de selecionar um controle. Teste o envio de CC e confirme o valor no monitor
@@ -381,7 +538,10 @@
 
       <section class="sources" aria-labelledby="sources-title">
         <h2 id="sources-title">Fontes e imagens</h2>
-        <p>As capturas reais mostram o loopMIDI, a bandeja do Windows, o Kontakt e o ChurchDAW.</p>
+        <p>
+          As capturas reais mostram o loopMIDI, a bandeja do Windows, o Kontakt, o ChurchDAW e o
+          REAPER.
+        </p>
         <ul>
           <li>
             <a

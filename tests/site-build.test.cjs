@@ -48,6 +48,14 @@ test('production site includes its pages, internal links and referenced assets',
     const pagePath = path.join(output, page);
     assert.ok(fs.existsSync(pagePath), `missing page ${page}`);
     const html = fs.readFileSync(pagePath, 'utf8');
+    if (page === 'guia-midi-windows.html') {
+      const reaperImages = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*reaper[^"]*\.png)"[^>]*>/g)];
+      assert.equal(reaperImages.length, 7);
+      for (const [, src] of reaperImages) {
+        assert.doesNotMatch(src, /\s|%20/);
+        checkReference(src, page);
+      }
+    }
     assert.match(
       html,
       /<link rel="icon" href="\/favicon\.ico\?v=1" type="image\/x-icon" sizes="32x32"/,

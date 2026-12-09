@@ -505,6 +505,15 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.equal(kontaktImage.status, 200);
   assert.match(kontaktImage.headers['content-type'], /image\/png/);
   assert.ok(kontaktImage.body.length > 0);
+  for (const imageName of [
+    'reaper-inicio.png',
+    ...[1, 2, 3, 4, 5, 6].map((n) => `reaper${n}.png`),
+  ]) {
+    const image = await request(port, `/guia-assets/${imageName}`);
+    assert.equal(image.status, 200);
+    assert.match(image.headers['content-type'], /image\/png/);
+    assert.ok(image.body.length > 0);
+  }
 
   const pairing = await request(port, '/api/pairing', undefined, 'GET', {
     Origin: localOrigin,

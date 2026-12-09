@@ -1284,6 +1284,7 @@
         '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
         '<h2>Conectar celular</h2>' +
         '<p class="fdqr-sub">Com o celular no mesmo Wi-Fi, aponte a câmera para o QR.</p>' +
+        '<p class="fdqr-sub">Softwares suportados: ChurchDAW, Kontakt e REAPER.</p>' +
         '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
         '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
         '<button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>' +

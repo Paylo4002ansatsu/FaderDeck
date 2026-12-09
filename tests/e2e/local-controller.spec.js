@@ -64,6 +64,41 @@ test.afterAll(async () => {
   if (dataDirectory) fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 
+test('desktop quick guide opens from the real panel and displays the REAPER guide', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 780 },
+    userAgent: 'Mozilla/5.0 Chrome/140.0.0.0 Electron/38.0.0',
+    serviceWorkers: 'block',
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${bridge.server.address().port}/`);
+    await expect(page.locator('.rail-footer')).toBeVisible();
+    await page.addScriptTag({ path: path.join(__dirname, '../../assets/qr-overlay.js') });
+
+    await page.getByRole('button', { name: 'Guia rápido e MIDI Learn' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Guia rápido e MIDI Learn' });
+    await expect(dialog).toBeVisible();
+    const guide = page.frameLocator('iframe[title="Guia rápido e MIDI Learn"]');
+    await guide.getByRole('link', { name: 'REAPER · Windows e macOS' }).click();
+    const reaper = guide.locator('#reaper');
+    await expect(reaper.getByRole('heading', { name: 'REAPER' })).toBeVisible();
+    const screenshots = reaper.locator('img');
+    await expect(screenshots).toHaveCount(7);
+    for (const image of await screenshots.all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect(image).toHaveJSProperty('complete', true);
+      expect(await image.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
+    }
+    await dialog.getByRole('button', { name: 'Fechar' }).click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
 test('editor reorders a non-overlapping grid and stage keeps the saved order on desktop', async ({
   browser,
 }) => {

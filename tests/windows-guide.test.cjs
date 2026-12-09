@@ -10,6 +10,7 @@ const docsGuidePath = path.join(root, 'docs', 'guia-midi-windows.html');
 const clientGuidePath = path.join(root, 'client', 'guia-midi-windows.html');
 const docsGuideCssPath = path.join(root, 'docs', 'guia-midi-windows.css');
 const clientGuideCssPath = path.join(root, 'client', 'guia-midi-windows.css');
+const reaperImages = ['reaper-inicio.png', ...[1, 2, 3, 4, 5, 6].map((n) => `reaper${n}.png`)];
 const requiredImages = [
   'guia-windows-loopmidi-porta.jpeg',
   'guia-windows-bandeja.jpeg',
@@ -17,6 +18,7 @@ const requiredImages = [
   'churchdaw.jpeg',
   'kontakt_passo1.png',
   'kontakt_passo2.jpeg',
+  ...reaperImages,
 ];
 
 test('GitHub root README links to the Windows guide and local logo', () => {
@@ -80,6 +82,7 @@ test('published and installed guides link home and include their Windows guide a
       'images/churchdaw.jpeg',
       'images/kontakt_passo1.png',
       'images/kontakt_passo2.jpeg',
+      ...reaperImages.map((name) => `images/${name}`),
     ].sort(),
   );
   for (const guide of [docsGuide, clientGuide]) {
@@ -91,13 +94,19 @@ test('published and installed guides link home and include their Windows guide a
       assert.match(image, /\balt="[^"]+"/);
       assert.match(image, /\bloading="lazy"/);
     }
-    for (const imageName of ['churchdaw.jpeg', 'kontakt_passo1.png', 'kontakt_passo2.jpeg']) {
+    for (const imageName of [
+      'churchdaw.jpeg',
+      'kontakt_passo1.png',
+      'kontakt_passo2.jpeg',
+      ...reaperImages,
+    ]) {
       const image = [...guide.matchAll(/<img\b[^>]*>/g)]
         .map((match) => match[0])
         .find((tag) => tag.includes(imageName));
       assert.ok(image, `Captura ausente: ${imageName}`);
       assert.match(image, /\balt="[^"]+"/);
       assert.match(image, /\bloading="lazy"/);
+      assert.doesNotMatch(image.match(/\bsrc="([^"]+)"/)[1], /\s/);
     }
   }
 
@@ -120,8 +129,7 @@ test('guide documents verified Windows setup and all requested DAWs without inve
     'Autostart loopMIDI',
     'Conectar celular',
     'mesmo Wi-Fi',
-    'Reaper',
-    'Ableton Live',
+    'REAPER',
     'ChurchDAW',
     'Kontakt',
     'FaderDeck Barramento',
@@ -132,7 +140,69 @@ test('guide documents verified Windows setup and all requested DAWs without inve
     assert.ok(guide.includes(requiredText), `Conteúdo obrigatório ausente: ${requiredText}`);
   }
   assert.equal(guide.includes('Auto detect'), false);
+  assert.doesNotMatch(guide, /Ableton Live|FL Studio/i);
+  assert.doesNotMatch(clientGuide, /Ableton Live|FL Studio/i);
   assert.equal(clientGuide.includes('Node.js no app desktop'), true);
+});
+
+test('both guides provide the same six illustrated REAPER steps', () => {
+  const sections = [docsGuidePath, clientGuidePath].map((guidePath) => {
+    const guide = fs.readFileSync(guidePath, 'utf8');
+    assert.match(guide, /href="#reaper"/);
+    const section = guide.match(/<section class="daw-section" id="reaper"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(section);
+    assert.match(section, /FaderDeck no computador antes de abrir o REAPER/);
+    assert.match(section, /loopMIDI aberto com a porta <code>FaderDeck<\/code> ativa/);
+    assert.equal([...section.matchAll(/<li>/g)].length, 6);
+    const sources = [...section.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((match) =>
+      path.basename(match[1]),
+    );
+    assert.deepEqual(sources, reaperImages);
+    for (const text of [
+      'Options',
+      'Settings...',
+      'Preferences...',
+      'Cmd+,',
+      'Ctrl+P',
+      'Enable input from this device',
+      "Include input from this device in 'All MIDI Inputs'",
+      'Enable input for control messages',
+      'Show action list...',
+      'Set volume for track',
+      'MIDI CC/OSC only',
+      'track 02',
+      'track 03',
+      'Mute, Solo e Pan',
+      'Keyboard/MIDI/OSC Input',
+      'Add...',
+      'celular ou tablet',
+    ]) {
+      assert.ok(section.includes(text), `Instrução REAPER ausente: ${text}`);
+    }
+    assert.match(section, /Audio\s*→\s*MIDI\s+Inputs/);
+    return section.replaceAll('guia-assets/', 'images/');
+  });
+  assert.equal(sections[0], sections[1]);
+});
+
+test('compatibility messaging names the three supported products throughout the portal and app', () => {
+  const site = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
+  for (const region of ['inicio', 'compatibilidade', 'faq']) {
+    const section = site.match(new RegExp(`<section[^>]*id="${region}"[\\s\\S]*?</section>`))?.[0];
+    assert.ok(section);
+    for (const product of ['ChurchDAW', 'Kontakt', 'REAPER']) assert.ok(section.includes(product));
+  }
+  const footer = site.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)?.[0];
+  const appFiles = [
+    footer,
+    fs.readFileSync(path.join(root, 'client', 'index.html'), 'utf8'),
+    fs.readFileSync(path.join(root, 'client', 'admin', 'index.html'), 'utf8'),
+    fs.readFileSync(path.join(root, 'assets', 'qr-overlay.js'), 'utf8'),
+  ];
+  for (const content of appFiles) {
+    assert.ok(content);
+    for (const product of ['ChurchDAW', 'Kontakt', 'REAPER']) assert.ok(content.includes(product));
+  }
 });
 
 test('both guides show the DAW screenshots and Kontakt prerequisite in order', () => {

@@ -140,8 +140,7 @@ test('checkout bar switches between the five user states and retains actionable 
   const bar = page.locator('.checkout-portal-status');
   const actions = bar.locator('.checkout-status-action:visible');
   await expect(bar).toHaveAttribute('data-state', 'logged_out');
-  await expect(actions).toHaveCount(1);
-  await expect(bar.getByRole('button', { name: 'Entrar ou criar conta' })).toBeVisible();
+  await expect(bar).toBeHidden();
   await page.evaluate(() =>
     window.__checkoutTest.signIn({
       id: 'user',
@@ -241,7 +240,7 @@ test('duplicate signup switches to login while preserving the selected plan', as
   await expect(modal.getByLabel(/Plano Multi/)).toBeChecked();
   await modal.getByLabel('Nome completo').fill('Pessoa de teste');
   await modal.getByLabel('E-mail').fill('buyer@example.com');
-  await modal.getByLabel('Crie uma senha').fill('test-password');
+  await modal.getByLabel('Crie uma senha').fill('test-password1');
   await modal.getByLabel(/Li e aceito/).check();
   await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
   await expect(modal).toContainText(
@@ -260,7 +259,7 @@ test('signup records versioned acceptance even when email confirmation is requir
   const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
   await modal.getByLabel('Nome completo').fill('Pessoa de teste');
   await modal.getByLabel('E-mail').fill('buyer@example.com');
-  await modal.getByLabel('Crie uma senha').fill('test-password');
+  await modal.getByLabel('Crie uma senha').fill('test-password1');
   await modal.getByLabel(/Li e aceito/).check();
   await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
   await expect(modal).toContainText('Conta criada. Confirme seu e-mail');
@@ -285,7 +284,7 @@ test('new checkout signup sees downloads after confirmed payment and local sign-
   const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
   await modal.getByLabel('Nome completo').fill('Pessoa de teste');
   await modal.getByLabel('E-mail').fill('buyer@example.com');
-  await modal.getByLabel('Crie uma senha').fill('test-password');
+  await modal.getByLabel('Crie uma senha').fill('test-password1');
   await modal.getByLabel(/Li e aceito/).check();
   await modal.getByRole('button', { name: 'Continuar para pagamento' }).click();
   await expect(modal).toContainText('Conta criada. Confirme seu e-mail');
@@ -566,7 +565,7 @@ test('contextual actions remain readable on mobile', async ({ page }) => {
   await page.goto('/#planos');
   const bar = page.locator('.checkout-portal-status');
   await expect(bar).toHaveAttribute('data-state', 'logged_out');
-  await expect(bar.getByRole('button', { name: 'Entrar ou criar conta' })).toBeVisible();
+  await expect(bar).toBeHidden();
   await page.getByRole('button', { name: 'Assinar Plano Solo (R$ 30)' }).click();
   const modal = page.getByRole('dialog', { name: /Escolha seu plano/ });
   await expect(modal.getByLabel('Nome completo')).toBeVisible();
