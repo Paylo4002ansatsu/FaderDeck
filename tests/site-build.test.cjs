@@ -50,7 +50,7 @@ test('production site includes its pages, internal links and referenced assets',
     const html = fs.readFileSync(pagePath, 'utf8');
     if (page === 'guia-midi-windows.html') {
       const reaperImages = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*reaper[^"]*\.png)"[^>]*>/g)];
-      assert.equal(reaperImages.length, 7);
+      assert.equal(reaperImages.length, 8);
       for (const [, src] of reaperImages) {
         assert.doesNotMatch(src, /\s|%20/);
         checkReference(src, page);

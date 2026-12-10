@@ -10,7 +10,7 @@ const docsGuidePath = path.join(root, 'docs', 'guia-midi-windows.html');
 const clientGuidePath = path.join(root, 'client', 'guia-midi-windows.html');
 const docsGuideCssPath = path.join(root, 'docs', 'guia-midi-windows.css');
 const clientGuideCssPath = path.join(root, 'client', 'guia-midi-windows.css');
-const reaperImages = ['reaper-inicio.png', ...[1, 2, 3, 4, 5, 6].map((n) => `reaper${n}.png`)];
+const reaperImages = ['reaper-inicio.png', ...[1, 2, 3, 4, 5, 6, 7].map((n) => `reaper${n}.png`)];
 const requiredImages = [
   'guia-windows-loopmidi-porta.jpeg',
   'guia-windows-bandeja.jpeg',
@@ -145,7 +145,7 @@ test('guide documents verified Windows setup and all requested DAWs without inve
   assert.equal(clientGuide.includes('Node.js no app desktop'), true);
 });
 
-test('both guides provide the same six illustrated REAPER steps', () => {
+test('both guides provide the same seven illustrated REAPER steps', () => {
   const sections = [docsGuidePath, clientGuidePath].map((guidePath) => {
     const guide = fs.readFileSync(guidePath, 'utf8');
     assert.match(guide, /href="#reaper"/);
@@ -153,7 +153,7 @@ test('both guides provide the same six illustrated REAPER steps', () => {
     assert.ok(section);
     assert.match(section, /FaderDeck no computador antes de abrir o REAPER/);
     assert.match(section, /loopMIDI aberto com a porta <code>FaderDeck<\/code> ativa/);
-    assert.equal([...section.matchAll(/<li>/g)].length, 6);
+    assert.equal([...section.matchAll(/<li>/g)].length, 7);
     const sources = [...section.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((match) =>
       path.basename(match[1]),
     );
@@ -176,6 +176,11 @@ test('both guides provide the same six illustrated REAPER steps', () => {
       'Keyboard/MIDI/OSC Input',
       'Add...',
       'celular ou tablet',
+      'Mantenha o REAPER respondendo em segundo plano',
+      'Close audio device when stopped and application is inactive',
+      'desmarque a primeira caixa',
+      'Apply / OK',
+      'em primeiro plano',
     ]) {
       assert.ok(section.includes(text), `Instrução REAPER ausente: ${text}`);
     }
