@@ -10,6 +10,22 @@ const test = require('node:test');
 const root = path.join(__dirname, '..');
 const siteOrigin = 'https://faderdeck.com.br';
 
+test('hosting security headers apply to all portal routes', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+  const route = config.headers.find((entry) => entry.source === '/(.*)');
+  assert.ok(route);
+  const headers = Object.fromEntries(
+    route.headers.map(({ key, value }) => [key.toLowerCase(), value]),
+  );
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
+  assert.equal(headers['cache-control'], 'no-store, no-cache, must-revalidate, private');
+  assert.match(headers['content-security-policy'], /(?:^|; )script-src 'self'(?:;|$)/);
+  assert.match(headers['content-security-policy'], /(?:^|; )frame-ancestors 'self'(?:;|$)/);
+  assert.match(headers['content-security-policy'], /https:\/\/\*\.supabase\.co/);
+});
+
 test('production site includes its pages, internal links and referenced assets', (t) => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'faderdeck-site-test-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));

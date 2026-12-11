@@ -458,7 +458,7 @@ test('server does not listen on import, retries an occupied port, and survives m
 
   const admin = await request(port, '/bridge');
   assert.equal(admin.status, 200);
-  assert.equal(admin.headers['cache-control'], 'no-store');
+  assert.equal(admin.headers['cache-control'], 'no-store, no-cache, must-revalidate, private');
   assert.match(admin.body, /\/admin\/bridge\.css/);
   assert.match(admin.body, /\/admin\/bridge\.js/);
   assert.doesNotMatch(admin.body, /<style[\s>]/i);

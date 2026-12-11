@@ -276,7 +276,6 @@ const httpHandler = createHttpHandler({
       await saveMidiOutputPreference(midiManager.selectedOutputName);
   },
   getConnectionStatus: () => connectionManager?.getStatus() ?? { remoteClients: 0 },
-  networkAddress,
   networkAddresses,
   rotateToken,
   persistLayout,

@@ -7,7 +7,10 @@ import {
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+      'Content-Type': 'application/json',
+    },
   });
 }
 

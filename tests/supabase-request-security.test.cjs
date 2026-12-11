@@ -30,6 +30,10 @@ test('missing x-app-version is rejected with the required 426 payload', async ()
     },
   });
   assert.equal(result.response.status, 426);
+  assert.equal(
+    result.response.headers.get('cache-control'),
+    'no-store, no-cache, must-revalidate, private',
+  );
   assert.deepEqual(await result.response.json(), {
     error: 'APP_OUTDATED',
     minVersion: '1.0.12',
@@ -101,7 +105,7 @@ test('web CORS allows the supported origins and rejects unrelated origins', asyn
     'https://unrelated.example',
   ]) {
     const result = addWebCors(
-      new Response(null, { status: 204 }),
+      new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }),
       new Request('https://edge.example', { headers: { Origin: origin } }),
       'https://custom.example/',
     );
@@ -109,5 +113,10 @@ test('web CORS allows the supported origins and rejects unrelated origins', asyn
       result.headers.get('access-control-allow-origin'),
       origin === 'https://unrelated.example' ? null : origin,
     );
+    assert.equal(
+      result.headers.get('cache-control'),
+      'no-store, no-cache, must-revalidate, private',
+    );
+    assert.match(result.headers.get('vary'), /Origin/i);
   }
 });

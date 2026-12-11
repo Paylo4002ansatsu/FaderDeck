@@ -53,7 +53,10 @@ function compareSemver(left, right) {
 function jsonResponse(body, status) {
   return new globalThis.Response(JSON.stringify(body), {
     status,
-    headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+      'Content-Type': 'application/json',
+    },
   });
 }
 

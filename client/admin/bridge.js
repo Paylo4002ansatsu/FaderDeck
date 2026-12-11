@@ -16,6 +16,8 @@ const ACCOUNT_RESET_SEND_ERROR_MESSAGE =
   'Não foi possível enviar o e-mail de recuperação. Tente novamente mais tarde.';
 let token = '';
 let mobileUrl = '';
+let selectedAddress = '';
+let pairingGeneration = 0;
 let accountMode = 'login';
 let confirmationEmail = '';
 let resetFlowState = {
@@ -50,19 +52,81 @@ async function requestJson(url, options) {
 }
 
 async function loadPairing() {
-  const pairing = await requestJson('/api/pairing');
+  const generation = ++pairingGeneration;
+  let pairing;
+  try {
+    const query = selectedAddress ? `address=${encodeURIComponent(selectedAddress)}` : 'prefer=usb';
+    pairing = await requestJson(`/api/pairing?${query}`);
+  } catch (error) {
+    if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
+    pairing = await requestJson('/api/pairing?prefer=usb');
+  }
+  if (generation !== pairingGeneration) return;
+  selectedAddress = pairing.ip || '';
   mobileUrl = pairing.url;
   token = new URLSearchParams(new URL(pairing.url).hash.slice(1)).get('bridgeToken') || '';
-  document.querySelector('#pairing-qr').src = pairing.qr;
+  const qr = document.querySelector('#pairing-qr');
+  const noNetwork = pairing.ip === '127.0.0.1';
+  qr.hidden = noNetwork;
+  if (!noNetwork) qr.src = pairing.qr;
   document.querySelector('#pairing-code').textContent = token;
-  document.querySelector('#mobile-url').textContent = mobileUrl;
+  document.querySelector('#mobile-url').textContent = noNetwork ? '' : mobileUrl;
+  document.querySelector('#test-phone').disabled = noNetwork;
   document.querySelector('#chosen-address').textContent = `${pairing.ip}:${pairing.port}`;
+  const addresses = pairing.addresses || [];
+  const select = document.querySelector('#pairing-network');
+  const optionsKey = addresses
+    .map((item) => `${item.address}:${item.interface}:${item.type}`)
+    .join('|');
+  if (select.dataset.options !== optionsKey) {
+    select.replaceChildren();
+    for (const item of addresses) {
+      const option = document.createElement('option');
+      option.value = item.address;
+      option.textContent = `${item.type === 'usb' ? 'Cabo USB (possível)' : 'Wi-Fi / Rede Local'} — ${item.address} (${item.interface})`;
+      select.appendChild(option);
+    }
+    select.dataset.options = optionsKey;
+  }
+  select.disabled = addresses.length === 0;
+  select.value = selectedAddress;
+  document.querySelector('#network-status').textContent = noNetwork
+    ? 'Nenhum endereço de rede disponível. Conecte a rede e atualize.'
+    : addresses.some((item) => item.type === 'usb')
+      ? 'Possível cabo USB detectado. Confirme a interface e teste a conexão.'
+      : 'Nenhum cabo USB identificado; você pode usar Wi-Fi / Rede Local.';
   document.querySelector('#other-ips').textContent =
-    pairing.addresses
-      .slice(1)
+    addresses
+      .filter((item) => item.address !== selectedAddress)
       .map((item) => `${item.address} (${item.interface})`)
       .join(' · ') || 'Nenhum outro IP local detectado';
 }
+
+async function refreshNetworks() {
+  const generation = pairingGeneration + 1;
+  try {
+    await loadPairing();
+  } catch (error) {
+    if (generation !== pairingGeneration) return;
+    mobileUrl = '';
+    document.querySelector('#pairing-qr').hidden = true;
+    document.querySelector('#mobile-url').textContent = '';
+    document.querySelector('#test-phone').disabled = true;
+    document.querySelector('#network-status').textContent =
+      `Não foi possível atualizar as interfaces: ${error.message}`;
+  }
+}
+
+document.querySelector('#pairing-network').addEventListener('change', (event) => {
+  selectedAddress = event.target.value;
+  mobileUrl = '';
+  document.querySelector('#pairing-qr').hidden = true;
+  document.querySelector('#mobile-url').textContent = '';
+  document.querySelector('#test-phone').disabled = true;
+  void refreshNetworks();
+});
+document.querySelector('#refresh-networks').addEventListener('click', refreshNetworks);
+setInterval(refreshNetworks, 8000);
 
 async function loadPorts() {
   const data = await requestJson('/api/ports');
@@ -847,7 +911,7 @@ document.querySelector('#test-phone').addEventListener('click', async () => {
     } catch {}
   }
   statusElement.textContent =
-    'Ainda não recebi conexão do celular. Confira o mesmo Wi-Fi e o endereço do QR.';
+    'Ainda não recebi conexão do celular. Confira a rede, o cabo e o endereço do QR.';
 });
 
 document.querySelector('#renew-token').addEventListener('click', async () => {

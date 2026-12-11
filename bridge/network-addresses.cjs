@@ -2,6 +2,16 @@
 
 const os = require('node:os');
 
+function connectionType(name, octets) {
+  if (
+    /usb|rndis|iphone|ipad|android|apple mobile/i.test(name) ||
+    (octets[0] === 192 && octets[1] === 168 && octets[2] === 42) ||
+    (octets[0] === 172 && octets[1] === 20 && octets[2] === 10)
+  )
+    return 'usb';
+  return 'lan';
+}
+
 function networkAddresses(interfaces = os.networkInterfaces()) {
   const candidates = [];
   for (const [name, entries] of Object.entries(interfaces)) {
@@ -26,7 +36,12 @@ function networkAddresses(interfaces = os.networkInterfaces()) {
       const carrierNat = octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
       if (carrierNat) continue;
       const score = private192 ? 100 : private10 ? 95 : private172 ? 75 : 20;
-      candidates.push({ address: entry.address, interface: name, score });
+      candidates.push({
+        address: entry.address,
+        interface: name,
+        type: connectionType(name, octets),
+        score,
+      });
     }
   }
   candidates.sort((a, b) => b.score - a.score);

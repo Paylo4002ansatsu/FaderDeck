@@ -1,6 +1,6 @@
 'use strict';
 
-/* global window */
+/* global document, window */
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 
@@ -146,6 +146,88 @@ test('Windows MIDI indicator opens connection directly and selects an available 
   await page.locator('[data-midi-select]').selectOption({ label: 'Outro MIDI' });
   await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
   await expect(page.getByText('Saída MIDI: Outro MIDI')).toBeVisible();
+});
+
+test('pairing updates USB interfaces and falls back when the selected cable disconnects', async ({
+  page,
+}) => {
+  await setup(page, { available: true });
+  let usbConnected = false;
+  await page.route('**/api/pairing*', async (route) => {
+    const url = new URL(route.request().url());
+    const addresses = [
+      { address: '192.168.1.4', interface: 'Wi-Fi', type: 'lan' },
+      ...(usbConnected ? [{ address: '192.168.42.2', interface: 'RNDIS', type: 'usb' }] : []),
+    ];
+    const requested = url.searchParams.get('address');
+    if (requested && !addresses.some((item) => item.address === requested)) {
+      return route.fulfill({
+        status: 409,
+        json: { code: 'ADDRESS_UNAVAILABLE', error: 'Endereço indisponível' },
+      });
+    }
+    const ip = requested || (usbConnected ? '192.168.42.2' : '192.168.1.4');
+    return route.fulfill({
+      json: {
+        ip,
+        port: 8788,
+        url: `http://${ip}:8788/#bridgeToken=test`,
+        qr: 'data:image/png;base64,AA==',
+        addresses,
+      },
+    });
+  });
+  await page.locator('.midi-status-pill').click();
+  const select = page.locator('[data-network]');
+  await expect(select).toHaveValue('192.168.1.4');
+  usbConnected = true;
+  await expect(select.locator('option')).toHaveCount(2, { timeout: 10000 });
+  await expect(page.locator('[data-network-status]')).toContainText('Possível cabo USB');
+  await select.selectOption('192.168.42.2');
+  await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
+  usbConnected = false;
+  await page.getByRole('button', { name: 'Atualizar interfaces' }).click();
+  await expect(select).toHaveValue('192.168.1.4');
+  await expect(page.locator('.fdqr-url')).toContainText('192.168.1.4:8788');
+  await page.getByRole('button', { name: 'Fechar', exact: true }).last().click();
+  usbConnected = true;
+  await page.locator('.midi-status-pill').click();
+  await expect(page.locator('[data-network]')).toHaveValue('192.168.42.2');
+});
+
+test('administration selects the current interface and refreshes the QR', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/pairing*', async (route) => {
+    const url = new URL(route.request().url());
+    const addresses = [
+      { address: '192.168.1.4', interface: 'Wi-Fi', type: 'lan' },
+      { address: '192.168.42.2', interface: 'RNDIS', type: 'usb' },
+    ];
+    const ip = url.searchParams.get('address') || '192.168.42.2';
+    await route.fulfill({
+      json: {
+        ip,
+        port: 8788,
+        url: `http://${ip}:8788/#bridgeToken=test`,
+        qr: 'data:image/png;base64,AA==',
+        addresses,
+      },
+    });
+  });
+  await page.setContent(
+    require('node:fs').readFileSync(
+      path.resolve(__dirname, '../../client/admin/index.html'),
+      'utf8',
+    ),
+  );
+  await page.evaluate(() => {
+    window.faderDeckApiFetch = window.fetch.bind(window);
+    for (const details of document.querySelectorAll('details')) details.open = true;
+  });
+  await page.addScriptTag({ path: path.resolve(__dirname, '../../client/admin/bridge.js') });
+  await expect(page.locator('#pairing-network')).toHaveValue('192.168.42.2');
+  await page.locator('#pairing-network').selectOption('192.168.1.4');
+  await expect(page.locator('#mobile-url')).toContainText('192.168.1.4:8788');
 });
 
 test('Windows detects the newly created loopMIDI port and stops polling', async ({ page }) => {

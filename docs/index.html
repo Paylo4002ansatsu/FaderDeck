@@ -19,7 +19,7 @@
   <aside class="auth-feedback" id="auth-feedback" role="status" aria-live="polite" hidden>
     <div class="auth-feedback-content">
       <p id="auth-feedback-message"></p>
-      <form id="auth-confirmation-resend" class="auth-confirmation-resend" hidden>
+      <form id="auth-confirmation-resend" class="auth-confirmation-resend" method="post" hidden>
         <label for="auth-confirmation-email">E-mail</label>
         <input id="auth-confirmation-email" type="email" autocomplete="email" required>
         <button id="auth-confirmation-submit" type="submit">Reenviar link de confirmação</button>
@@ -92,6 +92,15 @@
       <ol class="steps"><li><span>01</span><div><h3>Instale o FaderDeck</h3><p>Escolha a versão compatível com seu computador.</p></div></li><li><span>02</span><div><h3>Prepare o MIDI</h3><p>No Windows, instale e abra o loopMIDI. No Mac, a porta é criada pelo aplicativo.</p></div></li><li><span>03</span><div><h3>Conecte à rede local</h3><p>Deixe computador e celular na mesma rede, sem isolamento entre eles.</p></div></li><li><span>04</span><div><h3>Abra o painel no celular</h3><p>Escaneie o QR exibido pelo FaderDeck e abra o endereço no navegador.</p></div></li><li><span>05</span><div><h3>Mapeie na sua DAW</h3><p>Habilite a entrada MIDI e associe os controles aos parâmetros desejados. <a class="inline-link" href="guia-midi-windows.html#dica-midi-learn">Veja a dica para mapear faders ↗</a></p></div></li></ol>
     </section>
 
+    <section class="section-wrap" id="conexao-usb">
+      <div class="section-heading"><div><span class="eyebrow">ALTERNATIVA DE CONEXÃO</span><h2>Experimente pelo<br><span class="muted-heading">cabo USB.</span></h2></div><p>Sem roteador Wi-Fi, o cabo pode evitar interferências de redes congestionadas no palco quando o aparelho permite comunicação direta. A disponibilidade e a latência dependem do aparelho, do sistema e do firewall; teste antes de tocar.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card"><h3>Android</h3><p>Conecte o cabo ao computador e ative <strong>Ancoragem USB</strong> nas configurações de Rede/Ponto de Acesso. No FaderDeck, atualize as interfaces, selecione a possível conexão Cabo USB e escaneie o QR.</p></article>
+        <article class="feature-card"><h3>iPhone / iPad</h3><p>Conecte o cabo, use o Finder no macOS ou Dispositivos Apple/iTunes no Windows, confie no computador e ative <strong>Acesso Pessoal</strong>. No FaderDeck, atualize as interfaces, selecione a possível conexão Cabo USB e escaneie o QR.</p></article>
+        <article class="feature-card"><h3>Confira antes do palco</h3><p>A detecção é aproximada: alguns pontos de acesso Wi-Fi usam a mesma faixa de endereços. Se o QR não abrir pelo cabo, confira o firewall e use uma rede local confiável sem isolamento.</p></article>
+      </div>
+    </section>
+
     <section class="compat section-wrap" id="compatibilidade">
       <div class="section-heading"><div><span class="eyebrow">REQUISITOS REAIS</span><h2>Escolha sua<br><span class="muted-heading">plataforma.</span></h2></div><p>Os softwares atualmente suportados são ChurchDAW, Kontakt e REAPER. Configure a entrada MIDI e o mapeamento em cada um. <a class="inline-link" href="guia-midi-windows.html#reaper">Ver guia do REAPER ↗</a></p></div>
       <div class="platform-grid"><article class="platform-card"><span class="platform-kicker">WINDOWS</span><h3>Windows 64-bit</h3><p>O instalador disponível é x64. Para criar a porta MIDI virtual, instale o loopMIDI e mantenha o loopMIDI em execução. O fornecedor não confirma compatibilidade com Windows 11 para o loopMIDI.</p><a class="inline-link" href="guia-midi-windows.html">Ver instalação passo a passo ↗</a></article><article class="platform-card"><span class="platform-kicker">macOS</span><h3>Intel ou Apple Silicon</h3><p>O instalador Universal requer macOS Ventura 13 ou posterior. Para Monterey 12, há instalador separado somente para Mac Intel; não há instalador Monterey para Apple Silicon.</p><p class="compat-note">No Mac, o FaderDeck cria a porta automaticamente.</p></article></div>
@@ -152,7 +161,7 @@
       </div>
       <div class="checkout-card">
       <div class="checkout-card-heading"><div><span class="eyebrow">COMPRA SEGURA</span><h3>Escolha seu plano</h3></div><span class="checkout-provider">INFINITEPAY</span></div>
-      <form id="checkout-auth-form">
+      <form id="checkout-auth-form" method="post">
         <fieldset class="checkout-plans"><legend>Plano</legend>
           <label class="checkout-plan"><input type="radio" name="checkout-plan" value="solo" checked><span><strong>Plano Solo</strong><small>Licença vitalícia vinculada a 1 computador.</small></span><b>R$ 30,00</b></label>
           <label class="checkout-plan"><input type="radio" name="checkout-plan" value="multi"><span><strong>Plano Multi</strong><small>Licença vitalícia para até 2 computadores simultâneos.</small><small id="checkout-upgrade" hidden>Upgrade disponível</small></span><b>R$ 50,00</b></label>
@@ -188,7 +197,7 @@
       <span class="eyebrow">SEGURANÇA DA CONTA</span>
       <h2 id="password-recovery-title">Definir nova senha</h2>
       <p>Escolha uma senha com pelo menos 8 caracteres, incluindo letras e números. Símbolos são opcionais.</p>
-      <form id="password-recovery-form">
+      <form id="password-recovery-form" method="post">
         <label for="new-password">Nova senha</label>
         <input
           id="new-password"

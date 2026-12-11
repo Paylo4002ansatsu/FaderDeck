@@ -14,6 +14,14 @@ const envExample = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const viteConfig = fs.readFileSync(path.join(root, 'vite.config.mjs'), 'utf8');
 
+test('credential forms do not fall back to GET without JavaScript', () => {
+  for (const id of ['auth-confirmation-resend', 'checkout-auth-form', 'password-recovery-form']) {
+    const form = html.match(new RegExp(`<form\\b[^>]*\\bid="${id}"[^>]*>`));
+    assert.ok(form, `missing ${id}`);
+    assert.match(form[0], /\bmethod="post"/i);
+  }
+});
+
 test('website auth callback uses public Supabase configuration and handles both URL formats', () => {
   assert.equal(packageJson.dependencies['@supabase/supabase-js'] !== undefined, true);
   assert.match(envExample, /^VITE_SUPABASE_URL=$/m);

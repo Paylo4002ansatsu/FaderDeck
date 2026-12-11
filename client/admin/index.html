@@ -331,8 +331,31 @@
         </section>
         <section class="card side">
           <h2>Conectar celular</h2>
-          <p>Escaneie o QR com a câmera do celular conectado à mesma rede Wi-Fi.</p>
+          <p>Escolha uma interface e escaneie o QR com a câmera do celular.</p>
           <p class="note">Use uma rede confiável: a conexão local não é criptografada.</p>
+          <label for="pairing-network">Conexão</label>
+          <select id="pairing-network"></select>
+          <button id="refresh-networks" class="secondary" type="button">
+            Atualizar interfaces
+          </button>
+          <p id="network-status" class="note" role="status"></p>
+          <details>
+            <summary>Como conectar pelo cabo USB</summary>
+            <p>
+              Android: conecte o cabo e ative Ancoragem USB nas configurações de rede ou ponto de
+              acesso. Selecione Cabo USB e escaneie o QR.
+            </p>
+            <p>
+              iPhone/iPad: conecte o cabo, use Finder no Mac ou Dispositivos Apple/iTunes no
+              Windows, confie no computador e ative Acesso Pessoal. Selecione Cabo USB e escaneie o
+              QR.
+            </p>
+            <p>
+              Se o tráfego passar pelo cabo, não depende do Wi-Fi do palco e pode reduzir
+              interferências. A disponibilidade depende do aparelho, do sistema e do firewall; teste
+              antes do uso.
+            </p>
+          </details>
           <div class="qr"><img id="pairing-qr" alt="QR para abrir FaderDeck nesta rede" /></div>
           <div id="pairing-code" class="code">Carregando…</div>
           <div id="mobile-url" class="url"></div>

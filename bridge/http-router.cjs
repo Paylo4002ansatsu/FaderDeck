@@ -38,7 +38,7 @@ function isValidNewPassword(password) {
 function sendJson(response, status, payload) {
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, private',
   });
   response.end(JSON.stringify(payload));
 }
@@ -258,7 +258,6 @@ function createHttpHandler({
   getMidiManager,
   onPortsSelected = async () => {},
   getConnectionStatus,
-  networkAddress,
   networkAddresses,
   rotateToken,
   persistLayout,
@@ -377,6 +376,9 @@ function createHttpHandler({
   }
 
   return async (request, response) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     let requestUrl;
     let pathname;
     try {
@@ -397,7 +399,7 @@ function createHttpHandler({
           return sendJson(response, 405, { error: 'Método não permitido.' });
         response.writeHead(200, {
           'Content-Type': 'text/javascript; charset=utf-8',
-          'Cache-Control': 'no-store',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, private',
           'X-Content-Type-Options': 'nosniff',
         });
         response.end(`window.__fdLanBridge = ${request.socket.localPort === getLanPort()};`);
@@ -964,7 +966,19 @@ function createHttpHandler({
           return sendJson(response, 403, {
             error: 'O pareamento só pode ser consultado neste computador.',
           });
-        const ip = networkAddress();
+        const addresses = networkAddresses();
+        const requestedAddress = requestUrl.searchParams.get('address');
+        const selected = requestedAddress
+          ? addresses.find((item) => item.address === requestedAddress)
+          : requestUrl.searchParams.get('prefer') === 'usb'
+            ? addresses.find((item) => item.type === 'usb') || addresses[0]
+            : addresses[0];
+        if (requestedAddress && !selected)
+          return sendJson(response, 409, {
+            code: 'ADDRESS_UNAVAILABLE',
+            error: 'O endereço selecionado não está mais disponível. Atualize as interfaces.',
+          });
+        const ip = selected?.address || '127.0.0.1';
         const port = getLanPort();
         const url = `http://${ip}:${port}/#bridgeToken=${encodeURIComponent(getToken())}`;
         const qr = await QRCode.toDataURL(url, {
@@ -977,9 +991,10 @@ function createHttpHandler({
           qr,
           ip,
           port,
-          addresses: networkAddresses().map((item) => ({
+          addresses: addresses.map((item) => ({
             address: item.address,
             interface: item.interface,
+            type: item.type,
           })),
         });
       }
@@ -1055,7 +1070,7 @@ function createHttpHandler({
         const adminPage = path.join(clientDir, 'admin', 'index.html');
         response.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, private',
           'X-Content-Type-Options': 'nosniff',
         });
         response.end(fs.readFileSync(adminPage));
@@ -1072,7 +1087,7 @@ function createHttpHandler({
       }
       response.writeHead(200, {
         'Content-Type': contentType(filePath),
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'no-store, no-cache, must-revalidate, private',
         'X-Content-Type-Options': 'nosniff',
       });
       fs.createReadStream(filePath).pipe(response);

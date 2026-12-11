@@ -105,3 +105,22 @@ test('falls back to loopback when no usable interface exists', () => {
   );
   assert.equal(networkAddress({}), '127.0.0.1');
 });
+
+test('classifies likely USB tethering without treating generic en interfaces as USB', () => {
+  const entries = networkAddresses({
+    en0: [ipv4('192.168.1.12')],
+    en5: [ipv4('172.20.10.3')],
+    'Ethernet RNDIS': [ipv4('192.168.77.2')],
+    'Apple Mobile Device Ethernet': [ipv4('10.4.0.2')],
+    eth0: [ipv4('192.168.42.5')],
+    'USB Android': [ipv4('169.254.2.1')],
+    'USB loopback': [ipv4('192.168.42.1', true)],
+  });
+  assert.deepEqual(Object.fromEntries(entries.map(({ address, type }) => [address, type])), {
+    '192.168.1.12': 'lan',
+    '172.20.10.3': 'usb',
+    '192.168.77.2': 'usb',
+    '10.4.0.2': 'usb',
+    '192.168.42.5': 'usb',
+  });
+});

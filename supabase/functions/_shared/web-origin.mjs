@@ -20,6 +20,11 @@ export function allowedWebOrigins(configured) {
 
 export function addWebCors(response, request, configured) {
   const headers = new Headers(response.headers);
+  headers.delete('Access-Control-Allow-Origin');
+  headers.delete('Access-Control-Allow-Headers');
+  headers.delete('Access-Control-Allow-Methods');
+  headers.delete('Access-Control-Max-Age');
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   headers.append('Vary', 'Origin');
   const origin = request.headers.get('Origin');
   if (origin && allowedWebOrigins(configured).has(origin)) {

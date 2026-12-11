@@ -13,6 +13,7 @@ async function createFixture({
   updateChecker,
   loginLimiter,
   activateOperationalBridge,
+  networkAddresses = () => [],
 } = {}) {
   let port = 0;
   let selectedPortCalls = 0;
@@ -38,8 +39,7 @@ async function createFixture({
         },
       }),
       getConnectionStatus: () => ({ clients: 0, remoteClients: 0, remoteAddresses: [] }),
-      networkAddress: () => '127.0.0.1',
-      networkAddresses: () => [],
+      networkAddresses,
       rotateToken() {},
       persistLayout: async () => {},
       broadcast() {},
@@ -64,6 +64,77 @@ async function createFixture({
     },
   };
 }
+
+test('pairing selects only current local addresses and keeps token and origin checks', async (t) => {
+  let addresses = [
+    { address: '192.168.1.4', interface: 'Wi-Fi', type: 'lan' },
+    { address: '192.168.42.2', interface: 'RNDIS', type: 'usb' },
+  ];
+  const fixture = await createFixture({ networkAddresses: () => addresses });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const initial = await request(fixture, '/api/pairing?prefer=usb');
+  assert.equal(initial.body.ip, '192.168.42.2');
+  assert.equal(new URL(initial.body.url).hostname, '192.168.42.2');
+  assert.equal(new URL(initial.body.url).search, '');
+  assert.equal(
+    new URLSearchParams(new URL(initial.body.url).hash.slice(1)).get('bridgeToken'),
+    'bridge-token',
+  );
+  assert.match(initial.body.qr, /^data:image\/png;base64,/);
+  assert.equal(initial.body.addresses[1].type, 'usb');
+
+  const selected = await request(fixture, '/api/pairing?address=192.168.1.4');
+  assert.equal(selected.body.ip, '192.168.1.4');
+  assert.equal((await request(fixture, '/api/pairing?address=8.8.8.8')).status, 409);
+  assert.equal(
+    (
+      await request(fixture, '/api/pairing?prefer=usb', undefined, 'GET', {
+        'X-FaderDeck-Token': '',
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(fixture, '/api/pairing?prefer=usb', undefined, 'GET', {
+        Origin: 'https://other.example',
+      })
+    ).status,
+    403,
+  );
+  addresses = addresses.slice(0, 1);
+  assert.equal(
+    (await request(fixture, '/api/pairing?address=192.168.42.2')).body.code,
+    'ADDRESS_UNAVAILABLE',
+  );
+  assert.equal((await request(fixture, '/api/pairing?prefer=usb')).body.ip, '192.168.1.4');
+  addresses = [];
+  assert.equal((await request(fixture, '/api/pairing?prefer=usb')).body.ip, '127.0.0.1');
+});
+
+test('security and private cache headers cover pages, APIs, preflight and errors', async (t) => {
+  const fixture = await createFixture();
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  for (const [pathname, options] of [
+    ['/', {}],
+    ['/bridge', {}],
+    ['/api/auth', { method: 'OPTIONS' }],
+    ['/api/account/status', {}],
+    ['/missing-file.js', {}],
+    ['/api/account/status', { headers: { Origin: 'https://unrelated.example' } }],
+  ]) {
+    const response = await fetch(`http://127.0.0.1:${fixture.port}${pathname}`, options);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff', pathname);
+    assert.equal(response.headers.get('x-frame-options'), 'DENY', pathname);
+    assert.equal(
+      response.headers.get('cache-control'),
+      'no-store, no-cache, must-revalidate, private',
+      pathname,
+    );
+    assert.equal(response.headers.get('access-control-allow-origin'), null, pathname);
+    await response.arrayBuffer();
+  }
+});
 
 test('blocks login after five failures without calling Supabase again until expiry', async (t) => {
   let time = 1000000;

@@ -8,6 +8,12 @@ Esta pasta contém a landing estática do FaderDeck, publicada pela Vercel.
 
 A página apresenta o produto, benefícios, fluxo de configuração, compatibilidade documentada para Windows/macOS, downloads, planos, perguntas frequentes e informações de rodapé. O Hero é identificado como ilustração. A seção de recursos inclui capturas do painel desktop e do controlador no celular.
 
+A conexão por tethering USB é uma alternativa experimental: a interface é
+identificada por nome ou faixa de IP, o que não comprova o transporte por cabo.
+A comunicação entre o navegador do telefone e o computador depende do sistema,
+das regras de rede e do firewall. Teste o QR e a resposta dos controles no
+aparelho real antes de usar em palco; não há garantia de latência.
+
 O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. Os novos links de pagamento são válidos por uma hora; após esse prazo, é necessário gerar outro link. A compra exige e-mail confirmado no Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada após consulta `payment_check` pelo servidor e execução da RPC transacional. O retorno do checkout fornece identificadores para reconciliação, mas nunca é usado como prova de pagamento. Se o webhook não chegar, o comprador deve usar **Continuar** na InfinitePay para retornar com os identificadores e depois verificar o pagamento no portal; somente o número do pedido não é suficiente para a consulta à InfinitePay.
 
 O modal permite cadastro ou acesso à conta antes do pagamento e apresenta os [Termos de uso](termos.html), a [Política de privacidade](privacidade.html) e a [Política de reembolso](reembolso.html). O aceite no cadastro e no checkout é salvo em `user_metadata.legal_acceptance`, com versão e horário do dispositivo; o registro é substituível pelo usuário e não é prova imutável nem usa horário confiável do servidor. Uma licença ativa impede a compra do mesmo plano ou de um plano inferior; o upgrade de Solo para Multi cobra o valor integral do Multi e atualiza a licença existente após a confirmação, preservando os dispositivos.
@@ -77,6 +83,35 @@ comprar uma licença; depois da confirmação, a licença substitui o trial.
 O `vercel.json` constrói a página inicial e o guia do Windows a partir de `docs/` e publica `dist/`. No projeto
 Vercel, use a raiz do repositório como diretório do projeto para aplicar essa
 configuração.
+
+## Cabeçalhos de segurança
+
+O `vercel.json` aplica em todas as rotas `nosniff`, `X-Frame-Options:
+SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin` e
+`Cache-Control: no-store, no-cache, must-revalidate, private`. Por segurança,
+nem os assets públicos são armazenados em cache; qualquer otimização futura
+deve limitar cache público a arquivos com versão/hash, nunca ao HTML ou a dados
+de conta. A ponte responde com `X-Frame-Options: DENY`, `nosniff` e a mesma
+política de cache, inclusive em erros.
+
+A CSP permite scripts somente da própria origem e estilos inline necessários
+ao HTML atual; imagens e fontes podem usar a própria origem e `data:`.
+Conexões são limitadas à própria origem e a `https://*.supabase.co` e
+`wss://*.supabase.co`, para Auth e Edge Functions; objetos são proibidos,
+`base-uri` e formulários são restritos à origem, e `frame-ancestors 'self'`
+impede incorporação por outros sites. O domínio específico do Supabase é
+configurado no build e não está fixado no repositório: antes do deploy, confirme
+que `VITE_SUPABASE_URL` corresponde a essa lista. Para um domínio Supabase
+personalizado, acrescente explicitamente sua origem HTTPS (e WSS, se necessária)
+à CSP antes da publicação. Um servidor estático diferente da Vercel precisa
+configurar os mesmos cabeçalhos no próprio servidor; o Vite não os aplica.
+
+Os formulários de conta usam o SDK e têm fallback POST, não GET. Links de
+autenticação do Supabase ainda podem chegar com código ou `token_hash` na query
+ou tokens no fragmento, conforme o fluxo configurado pelo provedor; o SDK precisa
+desses dados para concluir o callback, após o qual o portal limpa a URL. Evite
+registrar URLs de callback em logs e monitoração. Os identificadores retornados
+pelo checkout não comprovam pagamento.
 
 ## Prévia local
 
