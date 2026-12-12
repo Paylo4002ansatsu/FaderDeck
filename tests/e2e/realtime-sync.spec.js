@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
 const WebSocket = require('ws');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 let bridge;
 let directory;
@@ -138,7 +139,7 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
   const mobile = await phone.newPage();
   try {
     await computer.goto(`http://127.0.0.1:${bridge.getPort()}/`);
-    await computer.addScriptTag({ path: path.resolve(__dirname, '../../assets/qr-overlay.js') });
+    await installDesktopOverlay(computer);
     await expect(computer.locator('.fd-connection-indicator')).toHaveText(
       'Nenhum celular conectado',
     );

@@ -2,6 +2,7 @@
 
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
 
@@ -63,12 +64,8 @@ for (const view of ['desktop', 'administration']) {
           : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
       );
       await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-      await page.addScriptTag({
-        path: path.join(
-          root,
-          view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js',
-        ),
-      });
+      if (view === 'desktop') await installDesktopOverlay(page);
+      else await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
       if (view === 'desktop') await page.locator('#fd-account-status button').click();
       await page
         .getByRole(view === 'desktop' ? 'tab' : 'button', { name: 'Criar conta', exact: true })
@@ -191,9 +188,8 @@ for (const view of ['desktop', 'administration']) {
         : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
     );
     await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-    await page.addScriptTag({
-      path: path.join(root, view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js'),
-    });
+    if (view === 'desktop') await installDesktopOverlay(page);
+    else await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
     if (view === 'desktop') await page.locator('#fd-account-status button').click();
     const email = page.locator(view === 'desktop' ? '#fdqr-account-email' : '#account-login-email');
     const password = page.locator(
@@ -258,7 +254,7 @@ test('desktop Solo transfer requires confirmation and activates the new computer
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await expect(
@@ -304,7 +300,7 @@ test('desktop Solo cooldown hides transfer and shows the next date', async ({ pa
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText(/Transferência de dispositivo já utilizada/)).toContainText('2027');
   await expect(page.getByRole('button', { name: /Trocar computador principal/ })).toHaveCount(0);
@@ -397,7 +393,7 @@ for (const view of ['desktop', 'administration']) {
     if (view === 'desktop') {
       await page.setContent('<!doctype html><html><head></head><body></body></html>');
       await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-      await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+      await installDesktopOverlay(page);
       await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     } else {
       await page.setContent(
@@ -435,7 +431,7 @@ test('desktop overlay completes recovery and supports retry and changing email',
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
 
   await page.getByRole('button', { name: 'Esqueci minha senha' }).click();

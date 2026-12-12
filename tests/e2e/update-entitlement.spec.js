@@ -7,6 +7,7 @@ const path = require('node:path');
 const { createHttpHandler } = require('../../bridge/http-router.cjs');
 const { createWebSocketGateway } = require('../../bridge/websocket-gateway.cjs');
 const { createEntitlementService } = require('../../bridge/entitlement-service.cjs');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
 
@@ -142,7 +143,7 @@ async function createFixture(entitlement, expired, overrides = {}) {
 async function injectDesktopScripts(page, fixture) {
   await page.goto(fixture.url);
   await page.addScriptTag({ path: path.join(root, 'client/update-modal.js') });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
 }
 
 async function sendMidi(page, waitForError) {
@@ -400,7 +401,7 @@ test('displays the desktop version in the account indicator after status refresh
     await page.evaluate(() => {
       window.__fdDesktopVersion = '1.0.10';
     });
-    await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+    await installDesktopOverlay(page);
     const version = page.getByLabel('Versão do FaderDeck 1.0.10');
     await expect(version).toHaveText('v1.0.10');
     await page.evaluate(() => window.__fdGetAccountStatus(true));

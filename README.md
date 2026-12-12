@@ -68,6 +68,8 @@ Para a recuperação de senha, configure o template de e-mail do Supabase para i
 
 No macOS, o FaderDeck usa automaticamente a porta virtual ou restaura a última saída MIDI escolhida, se disponível. No Windows, ele restaura a saída salva ou procura uma porta FaderDeck/loopMIDI. No modal de conexão, trocar a saída aplica e salva a escolha imediatamente.
 
+No desktop, `assets/qr-overlay.html` reúne os modelos fixos dos modais de conexão e conta, `assets/qr-overlay.css` define sua aparência e `assets/qr-overlay.js` controla seus estados e eventos. O processo principal carrega os três arquivos no painel local; elementos dependentes do estado da conta continuam sendo criados pelo JavaScript.
+
 Ao abrir o painel desktop, o FaderDeck verifica as releases publicadas e avisa quando há uma versão mais recente. A versão instalada aparece discretamente junto ao indicador de conta. Avisos de conta ou licença podem aparecer primeiro; o aviso opcional volta a aparecer na próxima abertura se a atualização não for instalada.
 
 ## Segurança de versão mínima e publicação

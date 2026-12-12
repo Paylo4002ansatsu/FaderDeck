@@ -3,6 +3,7 @@
 /* global document, window */
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 async function setup(page, { allowed = true, available = false, platform = 'win32' } = {}) {
   await page.route('**/api/**', (route) => {
@@ -67,7 +68,7 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
     },
     { allowed, available, platform },
   );
-  await page.addScriptTag({ path: path.resolve(__dirname, '../../assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await expect(page.locator('#fd-account-status')).toBeVisible();
 }
 
@@ -386,6 +387,9 @@ test('macOS opens the QR without showing the Windows assistant', async ({ page }
   await page.locator('.midi-status-pill').click();
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
+  await expect(page.getByText('Saída MIDI automática: FaderDeck (virtual)')).toBeVisible();
+  await expect(page.locator('[data-midi-select]')).toBeHidden();
+  await page.getByRole('button', { name: 'Avançado' }).click();
   await expect(page.getByLabel('Saída MIDI')).toHaveValue('-2');
   expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
 });
@@ -412,6 +416,7 @@ test('macOS applies a new output immediately while preserving the MIDI input', a
     });
   });
   await page.locator('.midi-status-pill').click();
+  await page.getByRole('button', { name: 'Avançado' }).click();
   await page.getByLabel('Saída MIDI').selectOption({ label: 'Synth' });
   await expect(page.locator('[data-midi-feedback]')).toHaveText('Alterada ✓');
   expect(selection).toEqual({ outputIndex: 0, inputIndex: 2 });

@@ -1,158 +1,17 @@
 // Injetado pelo app desktop dentro do painel: botão "Conectar celular" + janela com o QR.
 (() => {
   if (window.__fdQrInstalled) return;
+  if (typeof window.__fdQrTemplates !== 'string')
+    throw new Error('Os modelos do painel de conexão não foram carregados.');
+  const templates = document.createElement('template');
+  templates.innerHTML = window.__fdQrTemplates;
+  delete window.__fdQrTemplates;
+  function cloneTemplate(id) {
+    const template = templates.content.querySelector(`#${id}`);
+    if (!template?.content.firstElementChild) throw new Error(`Modelo ausente: ${id}`);
+    return template.content.firstElementChild.cloneNode(true);
+  }
   window.__fdQrInstalled = true;
-
-  const style = document.createElement('style');
-  style.textContent = `
-  #fdqr-btn{cursor:pointer}
-  #fdqr-btn svg{width:15px;height:15px;flex:none}
-  #fdqr-btn.fdqr-rail{display:flex;align-items:center;gap:8px;width:calc(100% - 8px);margin:22px 4px 0;padding:10px 8px;box-sizing:border-box;text-align:left;
-    font:600 11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--brand,#2fe0c0);background:var(--brand-dim,rgba(47,224,192,.10));border:1px solid var(--brand,#2fe0c0);border-radius:8px}
-  #fdqr-btn.fdqr-rail:hover{filter:brightness(1.15)}
-  #fdqr-btn.fdqr-rail kbd{margin-left:auto;font:500 10px ui-monospace,Menlo,monospace;opacity:.7;border:1px solid currentColor;border-radius:5px;padding:1px 5px}
-  #fdqr-btn.fdqr-rail + .rail-footer{margin-top:10px}
-  .rail-footer[role=button]{cursor:pointer}
-  .rail-footer[role=button]:focus-visible{outline:2px solid #2fe0c0;outline-offset:3px}
-  .fd-guide-dialog{box-sizing:border-box;width:min(1080px,94vw);height:min(820px,90vh);max-width:none;max-height:none;padding:0;overflow:hidden;border:1px solid #2a3d3b;border-radius:18px;background:#0b0e11;color:#eef8f6;box-shadow:0 24px 70px rgba(0,0,0,.6)}
-  .fd-guide-dialog::backdrop{background:rgba(5,12,11,.72)}
-  .fd-guide-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid #2a3d3b;font:600 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  .fd-guide-close{border:1px solid #2a5b50;border-radius:8px;background:#13201f;color:#eef8f6;padding:8px 12px;font:inherit;cursor:pointer}
-  .fd-guide-close:focus-visible{outline:2px solid #2fe0c0;outline-offset:2px}
-  .fd-guide-dialog iframe{display:block;width:100%;height:calc(100% - 58px);border:0;background:#0b0e11}
-  #fdqr-btn.fdqr-float{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;
-    font:600 12px -apple-system,sans-serif;color:var(--brand,#2fe0c0);background:#13201f;border:1px solid var(--brand,#2fe0c0);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.45)}
-  #fdqr-btn.fdqr-float kbd{display:none}
-  .fdqr-connected-toast{position:fixed;top:max(18px,env(safe-area-inset-top));left:50%;z-index:2147483100;display:flex;align-items:center;gap:10px;padding:13px 18px;border:1px solid #285d48;border-radius:12px;background:#142a21;color:#e5fff0;box-shadow:0 12px 35px rgba(0,0,0,.4);font:600 13px -apple-system,sans-serif;transform:translateX(-50%);transition:opacity .3s ease}
-  .fdqr-connected-toast span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#32c875;color:#06251b;font-weight:800}
-  .fdqr-connected-toast.fdqr-fading{opacity:0}
-  .fdqr-backdrop{position:fixed;inset:0;z-index:2147483000;background:rgba(5,12,11,.72);display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  .fdqr-card{position:relative;width:min(420px,92vw);max-height:92vh;overflow:auto;background:#13201f;color:#eef8f6;border:1px solid #2a3d3b;border-radius:18px;padding:26px 24px 22px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.6)}
-  .fdqr-card h2{margin:0 0 4px;font-size:20px}
-  .fdqr-sub{margin:0 0 12px;color:#a9c4c0;font-size:14px;line-height:1.45}
-  .fdqr-x{position:absolute;top:10px;right:12px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:#a9c4c0;font-size:22px;line-height:1;cursor:pointer}
-  .fdqr-x:hover{background:rgba(255,255,255,.08);color:#fff}
-  .fdqr-qr{display:grid;place-items:center;min-height:0}
-  .fdqr-qr img{width:min(240px,64vw,30vh);height:auto;aspect-ratio:1/1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box}
-  .fdqr-url{display:block;margin:0;padding:7px 9px;border-radius:8px;background:#0c1716;color:#2fe0c0;font:11px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;text-align:left}
-  .fdqr-btnrow{display:flex;gap:8px;justify-content:center;margin-bottom:10px}
-  .fdqr-act{cursor:pointer;border-radius:9px;border:1px solid #2fe0c0;background:#2fe0c0;color:#0c1716;font:700 13px -apple-system,sans-serif;padding:9px 14px}
-  .fdqr-act.sec{background:transparent;color:#2fe0c0}
-  .fdqr-note{margin:6px 0 0;font-size:12px;line-height:1.5;color:#a9c4c0;text-align:left}
-  .fdqr-network{text-align:left;margin:8px 0}
-  .fdqr-network label{display:block;font-size:12px;color:#a9c4c0}
-  .fdqr-network select{width:100%;margin:5px 0 8px;padding:8px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
-  .fdqr-network details{margin-top:8px;font-size:12px;line-height:1.5;color:#a9c4c0}
-  .fdqr-network summary{cursor:pointer;color:#2fe0c0}
-  .fdqr-network-status{font-size:12px;color:#a9c4c0}
-  .fdqr-pairing-layout{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;align-items:start;min-width:0}
-  .fdqr-pairing-content{display:grid;gap:6px;min-width:0}
-  .fdqr-pairing-content>*{min-width:0}
-  .fdqr-mode{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;border:0;text-align:left}
-  .fdqr-mode legend{margin-bottom:6px;color:#a9c4c0;font-size:12px}
-  .fdqr-mode label{display:flex;flex:1 1 130px;align-items:center;gap:8px;min-width:0;padding:10px;border:1px solid #2a3d3b;border-radius:9px;background:#0c1716;color:#eef8f6;font-size:13px;cursor:pointer}
-  .fdqr-mode label:has(input:checked){border-color:#2fe0c0;background:#102b25}
-  .fdqr-mode input{flex:none;width:16px;height:16px;margin:0;accent-color:#2fe0c0}
-  .fdqr-mode span{display:grid;gap:3px;min-width:0}
-  .fdqr-mode small{color:#a9c4c0;font-size:11px}
-  .fdqr-network-details{color:#a9c4c0;font-size:11px;line-height:1.5}
-  .fdqr-network-details summary{cursor:pointer;color:#a9c4c0}
-  .fdqr-network-details select{width:100%;margin-top:6px;padding:7px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
-  .fdqr-network-details p{margin:5px 0 0;overflow-wrap:anywhere}
-  .fdqr-pairing-help{margin:8px 0;color:#a9c4c0;font-size:12px;text-align:left}
-  .fdqr-pairing-help summary{cursor:pointer}
-  .fdqr-pairing-help p{margin:5px 0}
-  .fdqr-status{min-height:18px;margin:8px 0 0;font-size:13px;color:#a9c4c0}
-  .fdqr-status.ok{color:#2fe0c0;font-weight:700}
-  .fdqr-card [hidden]{display:none!important}
-  .fdqr-midi-guide{margin:12px 0;padding:12px;border:1px solid #2a5b50;border-radius:10px;background:#102b25;text-align:left;font-size:12px;line-height:1.5}
-  .fdqr-midi-guide p{margin:6px 0}
-  .fdqr-midi-guide button{margin-top:8px}
-  .fdqr-midi-footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;color:#a9c4c0;font-size:11px;line-height:1.4}
-  .fdqr-midi-footer label{display:flex;align-items:center;gap:6px}
-  .fdqr-midi-footer select{max-width:min(260px,55vw);padding:5px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
-  .fdqr-midi-feedback{color:#2fe0c0}
-  #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-  #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
-  #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
-  #fd-account-status .fd-account-error{color:#ffb8a8}
-  .fdqr-access{text-align:left}
-  .fdqr-access h2{margin-bottom:8px}
-  .fdqr-access .fdqr-sub{margin-bottom:15px}
-  .fdqr-access label{display:block;margin:12px 0 5px;color:#a9c4c0;font-size:12px}
-  .fdqr-access input{width:100%;height:40px;box-sizing:border-box;border:1px solid #2a3d3b;border-radius:8px;background:#0c1716;color:#eef8f6;padding:0 10px;font:13px -apple-system,sans-serif}
-  .fdqr-access input:focus-visible,.fdqr-access button:focus-visible,.fdqr-access a:focus-visible{outline:2px solid #2fe0c0;outline-offset:2px}
-  .fdqr-auth-switch{display:flex;gap:6px;margin:0 0 12px;padding:4px;border-radius:10px;background:#0c1716}
-  .fdqr-auth-tab{flex:1;padding:8px;border:1px solid transparent;border-radius:7px;background:transparent;color:#a9c4c0;font:600 12px -apple-system,sans-serif;cursor:pointer}
-  .fdqr-auth-tab.active{border-color:#2a3d3b;background:#20302e;color:#2fe0c0}
-  .fdqr-reset-link{display:block;margin:10px auto 0;padding:0;border:0;background:transparent;color:#a9c4c0;font:12px -apple-system,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-  .fdqr-access .fdqr-act{width:100%;margin-top:12px}
-  .fdqr-access .fdqr-act:disabled{opacity:.55;cursor:wait}
-  .fdqr-access .fdqr-act.sec{width:auto}
-  .fdqr-access .fdqr-btnrow{margin-top:8px;margin-bottom:0}
-  .fdqr-access a{color:#2fe0c0;text-underline-offset:3px}
-  .fdqr-access-message{min-height:18px;margin:10px 0 0;color:#a9c4c0;font-size:12px;line-height:1.45}
-  .fdqr-access-error{color:#ffb8a8}
-  @media (min-width:680px){
-    .fdqr-card:not(.fdqr-access){width:min(760px,90vw);text-align:left}
-    .fdqr-card:not(.fdqr-access) .fdqr-qr{width:100%;min-width:0}
-    .fdqr-card:not(.fdqr-access) .fdqr-qr img{display:block;width:min(100%,220px,30vh);max-width:100%;height:auto}
-  }
-  @media (max-width:679px){
-    .fdqr-pairing-layout{grid-template-columns:minmax(0,1fr);gap:12px}
-    .fdqr-card:not(.fdqr-access) .fdqr-qr img{width:min(100%,220px,32vh);max-width:100%;height:auto}
-  }
-  @media (max-width:420px){.fdqr-card{padding:22px 16px 18px}}
-  .fdqr-backdrop{padding:24px;box-sizing:border-box}
-  .fdqr-card.fdqr-access{display:grid;width:min(1020px,calc(100vw - 48px));min-height:min(570px,calc(100vh - 96px));max-height:calc(100vh - 48px);grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:16px;overflow:auto;padding:16px;border-color:rgba(255,255,255,.07);border-radius:20px;background:#0b0d10;text-align:left}
-  .fdqr-identity,.fdqr-account-panel{min-width:0;border:1px solid rgba(255,255,255,.07);border-radius:16px}
-  .fdqr-identity{display:flex;flex-direction:column;justify-content:space-between;padding:clamp(28px,4vw,48px);background:radial-gradient(ellipse at 0 0,rgba(16,185,129,.14),transparent 58%),linear-gradient(145deg,#11171a,#101216 72%)}
-  .fdqr-identity-brand{display:flex;align-items:center;gap:12px;margin-bottom:clamp(32px,6vh,60px);color:#f3f5f6;font-size:19px;font-weight:750;letter-spacing:-.03em}
-  .fdqr-identity-brand img{width:54px;height:54px;border:1px solid rgba(255,255,255,.1);border-radius:14px;object-fit:cover}
-  .fdqr-identity-kicker{margin:0 0 12px;color:#34d399;font-size:10px;font-weight:750;letter-spacing:.18em}
-  .fdqr-identity h1{margin:0;color:#f5f7f8;font-size:clamp(36px,4vw,50px);font-weight:760;line-height:1.07;letter-spacing:-.055em}
-  .fdqr-identity-description{max-width:350px;margin:18px 0 0;color:#a7afb7;font-size:13px;line-height:1.75}
-  .fdqr-security-pill{display:inline-flex;min-height:42px;max-width:100%;align-items:center;gap:10px;padding:0 13px;border:1px solid rgba(255,255,255,.07);border-radius:12px;background:rgba(255,255,255,.04);color:#bdc5cc;font-size:9px;font-weight:700;letter-spacing:.07em}
-  .fdqr-security-dot{position:relative;width:8px;height:8px;flex:none;border-radius:50%;background:#34d399;box-shadow:0 0 12px rgba(52,211,153,.6)}
-  .fdqr-security-dot:after{position:absolute;inset:-4px;border:1px solid rgba(52,211,153,.45);border-radius:50%;content:"";animation:fdqr-pulse 2s ease-out infinite}
-  @keyframes fdqr-pulse{0%{transform:scale(.65);opacity:.8}100%{transform:scale(1.7);opacity:0}}
-  .fdqr-account-panel{display:flex;min-height:0;flex-direction:column;justify-content:center;padding:clamp(28px,4vw,48px);background:#14171d;box-shadow:0 22px 60px rgba(0,0,0,.28)}
-  .fdqr-access [hidden]{display:none!important}
-  .fdqr-account-heading{margin:0 0 20px}
-  .fdqr-account-heading h2{margin:0 0 8px;color:#f3f5f7;font-size:clamp(25px,3vw,31px);font-weight:750;line-height:1.16;letter-spacing:-.04em}
-  .fdqr-account-heading .fdqr-sub{margin:0;color:#a7afb7;font-size:13px;line-height:1.6}
-  .fdqr-access-message{min-height:0;margin:0;color:#a7f3d0;font-size:12px;line-height:1.55}
-  .fdqr-access-message:not([hidden]){margin:0 0 18px;padding:11px 13px;border:1px solid rgba(52,211,153,.34);border-radius:9px;background:rgba(16,185,129,.1);font-weight:600}
-  .fdqr-access-message.fdqr-access-error{border-color:rgba(251,113,133,.42);background:rgba(251,113,133,.1);color:#fecdd3}
-  .fdqr-auth-switch{display:flex;gap:7px;margin:0 0 18px;padding:4px;border:1px solid rgba(255,255,255,.04);border-radius:10px;background:#101318}
-  .fdqr-auth-tab{min-height:36px;padding:7px 10px;border:1px solid transparent;border-radius:7px;background:transparent;color:#aab2bb;font:600 11px -apple-system,sans-serif}
-  .fdqr-auth-tab.active{border-color:rgba(52,211,153,.25);background:rgba(16,185,129,.11);color:#6ee7b7}
-  .fdqr-auth-form{display:grid;gap:14px}
-  .fdqr-signup-legal{margin:0;color:#aab2bb;font-size:11px;line-height:1.5}
-  .fdqr-access .fdqr-auth-form>label{display:grid;gap:7px;margin:0;color:#aab2bb;font-size:9px;font-weight:750;letter-spacing:.13em}
-  .fdqr-access .fdqr-auth-form input:not([type=checkbox]){height:47px;padding:0 13px;border-color:rgba(255,255,255,.09);border-radius:8px;background:#101318;color:#f2f4f6;font:13px -apple-system,sans-serif}
-  .fdqr-access .fdqr-auth-form input:not([type=checkbox]):focus{border-color:#10b981;outline:2px solid rgba(16,185,129,.15)}
-  .fdqr-password-wrap{position:relative}
-  .fdqr-password-wrap input{padding-right:76px!important}
-  .fdqr-password-toggle{position:absolute;top:50%;right:10px;transform:translateY(-50%);padding:5px;border:0;background:transparent;color:#aab2bb;font:600 10px -apple-system,sans-serif;cursor:pointer}
-  .fdqr-remember{display:flex!important;align-items:center;gap:9px;margin:0!important;color:#bdc5cc!important;font-size:10px!important;font-weight:500!important;letter-spacing:0!important;cursor:pointer}
-  .fdqr-remember input{width:16px;height:16px;margin:0;accent-color:#10b981}
-  .fdqr-access .fdqr-auth-form .fdqr-act,.fdqr-account-action{width:100%;min-height:46px;margin:2px 0 0;border-radius:8px;background:#10b981;color:#06251b;font-size:12px}
-  .fdqr-access .fdqr-auth-form .fdqr-act:hover,.fdqr-account-action:hover{background:#34d399}
-  .fdqr-access .fdqr-auth-form .fdqr-act:disabled,.fdqr-account-action:disabled{opacity:.55;cursor:wait}
-  .fdqr-access-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
-  .fdqr-access-footer a,.fdqr-access-footer button,.fdqr-reset-link{width:auto;margin:0;padding:0;border:0;background:transparent;color:#aab2bb;font:600 10px -apple-system,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
-  .fdqr-access-footer a{color:#6ee7b7}
-  .fdqr-access-footer button:hover,.fdqr-access-footer a:hover,.fdqr-reset-link:hover{color:#6ee7b7}
-  .fdqr-reset-link{display:block;margin:14px 0 0;color:#6ee7b7}
-  .fdqr-reset-link:disabled{opacity:.55;cursor:wait}
-  .fdqr-account-panel .fdqr-btnrow{justify-content:flex-start;margin:12px 0}
-  .fdqr-account-panel .fdqr-btnrow a{display:inline-flex;min-height:42px;align-items:center;padding:0 14px;border:1px solid #10b981;border-radius:8px;color:#6ee7b7;font-size:11px;font-weight:700;text-decoration:none}
-  .fdqr-account-panel>.fdqr-act{margin-top:8px}
-  @media (max-width:760px){.fdqr-card.fdqr-access{width:min(540px,calc(100vw - 32px));min-height:0;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px}.fdqr-identity{min-height:230px;padding:24px}.fdqr-identity-brand{margin-bottom:26px}.fdqr-identity h1{font-size:36px}.fdqr-identity-description{margin-top:12px}.fdqr-security-pill{min-height:36px;margin-top:20px}.fdqr-account-panel{padding:26px}}
-  @media (max-width:420px){.fdqr-card.fdqr-access{width:calc(100vw - 20px);max-height:calc(100vh - 20px);gap:10px;padding:10px}.fdqr-identity{min-height:205px;padding:20px}.fdqr-identity-brand img{width:44px;height:44px}.fdqr-identity h1{font-size:32px}.fdqr-account-panel{padding:20px}.fdqr-access-footer{align-items:flex-start;flex-direction:column;gap:10px}}
-  @media (prefers-reduced-motion:reduce){.fdqr-security-dot:after{animation:none}}`;
-  document.head.appendChild(style);
 
   let modal = null;
   let opening = false;
@@ -311,62 +170,13 @@
 
   function showAccess(status, errorMessage = '') {
     if (modal) close();
-    modal = document.createElement('div');
-    modal.className = 'fdqr-backdrop';
+    modal = cloneTemplate('fdqr-access-template');
     modal.dataset.accessAllowed = String(status?.entitlement?.allowed === true);
-    const card = document.createElement('div');
-    card.className = 'fdqr-card fdqr-access';
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-labelledby', 'fdqr-access-title');
-    const closeButton = document.createElement('button');
-    closeButton.type = 'button';
-    closeButton.className = 'fdqr-x';
-    closeButton.setAttribute('aria-label', 'Fechar');
-    closeButton.textContent = '×';
-    closeButton.addEventListener('click', close);
-    card.appendChild(closeButton);
-
-    const identity = document.createElement('section');
-    identity.className = 'fdqr-identity';
-    const brand = document.createElement('div');
-    brand.className = 'fdqr-identity-brand';
-    const logo = document.createElement('img');
-    logo.src = '/faderdeck-icon.png';
-    logo.alt = '';
-    const brandName = document.createElement('span');
-    brandName.textContent = 'FaderDeck';
-    brand.append(logo, brandName);
-    const kicker = document.createElement('p');
-    kicker.className = 'fdqr-identity-kicker';
-    kicker.textContent = 'FADERDECK / DESKTOP';
-    const identityTitle = document.createElement('h1');
-    identityTitle.append('Seu controlador,', document.createElement('br'), 'no seu bolso.');
-    const identityDescription = document.createElement('p');
-    identityDescription.className = 'fdqr-identity-description';
-    identityDescription.textContent =
-      'Controle sua DAW e seus timbres direto do celular ou tablet na rede local.';
-    const identityContent = document.createElement('div');
-    identityContent.append(brand, kicker, identityTitle, identityDescription);
-    const securityPill = document.createElement('div');
-    securityPill.className = 'fdqr-security-pill';
-    const securityDot = document.createElement('span');
-    securityDot.className = 'fdqr-security-dot';
-    securityDot.setAttribute('aria-hidden', 'true');
-    const securityText = document.createElement('span');
-    securityText.textContent = 'SESSÃO PROTEGIDA PELO SISTEMA';
-    securityPill.append(securityDot, securityText);
-    identity.append(identityContent, securityPill);
-    card.appendChild(identity);
-
-    const accountPanel = document.createElement('section');
-    accountPanel.className = 'fdqr-account-panel';
-    const heading = document.createElement('header');
-    heading.className = 'fdqr-account-heading';
-    const title = document.createElement('h2');
-    title.id = 'fdqr-access-title';
-    const accountMessage = document.createElement('p');
-    accountMessage.className = 'fdqr-sub';
+    const card = modal.querySelector('.fdqr-access');
+    card.querySelector('.fdqr-x').addEventListener('click', close);
+    const accountPanel = card.querySelector('.fdqr-account-panel');
+    const title = card.querySelector('#fdqr-access-title');
+    const accountMessage = card.querySelector('.fdqr-account-heading .fdqr-sub');
     const authenticated = status?.session?.authenticated === true;
     const trialExpired =
       authenticated &&
@@ -381,13 +191,8 @@
         : 'Sua conta FaderDeck'
       : '';
     accountMessage.textContent = authenticated ? `Conta: ${status.session.email || ''}` : '';
-    heading.append(title, accountMessage);
-    accountPanel.appendChild(heading);
-
-    const message = document.createElement('p');
-    message.className = `fdqr-access-message${errorMessage ? ' fdqr-access-error' : ''}`;
-    message.setAttribute('role', 'status');
-    message.setAttribute('aria-live', 'polite');
+    const message = card.querySelector('.fdqr-access-message');
+    message.classList.toggle('fdqr-access-error', Boolean(errorMessage));
     message.textContent =
       errorMessage ||
       status?.entitlement?.message ||
@@ -407,7 +212,6 @@
                     : 'Não foi possível confirmar seu acesso. Atualize sua licença e tente novamente.'
                 : '');
     message.hidden = !message.textContent;
-    accountPanel.appendChild(message);
 
     if (authenticated && status?.entitlement?.code === 'DEVICE_REACTIVATION_REQUIRED') {
       const reactivate = document.createElement('button');
@@ -1253,8 +1057,6 @@
       accountPanel.appendChild(continueButton);
     }
 
-    card.appendChild(accountPanel);
-    modal.appendChild(card);
     document.body.appendChild(modal);
     document.addEventListener('keydown', onKey, true);
     if (!status?.session?.authenticated) card.querySelector('input')?.focus();
@@ -1302,40 +1104,8 @@
       const account = await getAccountStatus(true);
       renderAccountIndicator(account);
 
-      modal = document.createElement('div');
-      modal.className = 'fdqr-backdrop';
+      modal = cloneTemplate('fdqr-pairing-template');
       const qrModal = modal;
-      modal.innerHTML =
-        '<div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">' +
-        '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
-        '<h2>Conectar celular</h2>' +
-        '<p class="fdqr-sub">Escolha a conexão e escaneie o QR com o celular.</p>' +
-        '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
-        '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
-        '<button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>' +
-        "<p>Passo 2: No loopMIDI, clique no botão '+' para criar uma porta (ex.: FaderDeck) e deixe o programa aberto.</p>" +
-        '<p>Procurando a porta automaticamente…</p></div>' +
-        '<div data-pairing hidden>' +
-        '<div class="fdqr-pairing-layout"><div class="fdqr-qr">Carregando…</div>' +
-        '<div class="fdqr-pairing-content"><fieldset class="fdqr-mode"><legend>Conexão</legend>' +
-        '<label><input type="radio" name="fdqr-pairing-mode" value="wifi"><span><strong>Wi-Fi</strong><small>Rede local</small></span></label>' +
-        '<label><input type="radio" name="fdqr-pairing-mode" value="usb"><span><strong>Cabo USB</strong><small>Ancoragem USB</small></span></label></fieldset>' +
-        '<p class="fdqr-network-status" data-network-status role="status"></p>' +
-        '<button class="fdqr-act sec" type="button" data-refresh-network>Procurar conexão</button>' +
-        '<details class="fdqr-network-details"><summary>Detalhes da rede (IP e interface)</summary>' +
-        '<label>Interface <select data-network></select></label><p data-network-address></p>' +
-        '<p data-network-other></p></details>' +
-        '<code class="fdqr-url" hidden></code>' +
-        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy hidden>Copiar link</button></div>' +
-        '</div></div>' +
-        '<details class="fdqr-pairing-help"><summary>Como conectar pelo cabo USB</summary>' +
-        '<p><strong>Android:</strong> conecte o cabo e ative Ancoragem USB no celular.</p>' +
-        '<p><strong>iPhone/iPad:</strong> conecte o cabo, confie no computador e ative Acesso Pessoal; no Windows, use Dispositivos Apple ou iTunes.</p></details>' +
-        '<p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p></div>' +
-        '<p class="fdqr-status" role="status"></p>' +
-        '<div class="fdqr-midi-footer" hidden><label>Saída MIDI <select data-midi-select></select></label>' +
-        '<span class="fdqr-midi-feedback" data-midi-feedback role="status"></span></div>' +
-        '<button class="fdqr-act sec" type="button" data-close>Fechar</button></div>';
       document.body.appendChild(modal);
       document.addEventListener('keydown', onKey, true);
       modal.addEventListener('click', (event) => {
@@ -1493,6 +1263,10 @@
       if (isWindows || (window.faderDeckMidi?.platform === 'darwin' && canPair)) {
         const select = modal.querySelector('[data-midi-select]');
         const feedback = modal.querySelector('[data-midi-feedback]');
+        const autoName = modal.querySelector('[data-midi-auto]');
+        const advanced = modal.querySelector('[data-midi-advanced]');
+        const choice = modal.querySelector('[data-midi-choice]');
+        let advancedOpen = false;
         let refreshGeneration = 0;
         let currentPorts;
         async function refreshMidi() {
@@ -1512,6 +1286,19 @@
             if (isWindows) outputReady = Boolean(outputName);
             guide.hidden = !isWindows || outputReady;
             connected.hidden = !outputName && ports.outputs.length === 0;
+            // -2 = VIRTUAL_OUTPUT_INDEX (bridge/midi-manager.cjs): no Mac a porta
+            // virtual já nasce criada e selecionada (ou restaurada a preferência
+            // salva), então o seletor expandido é só um ajuste avançado.
+            const automaticMacOutput =
+              window.faderDeckMidi?.platform === 'darwin' &&
+              ports.outputIndex === -2 &&
+              Boolean(outputName);
+            if (!automaticMacOutput) advancedOpen = false;
+            autoName.hidden = !automaticMacOutput;
+            if (automaticMacOutput) autoName.textContent = `Saída MIDI automática: ${outputName}`;
+            advanced.hidden = !automaticMacOutput;
+            advanced.setAttribute('aria-expanded', String(advancedOpen));
+            choice.hidden = automaticMacOutput && !advancedOpen;
             if (!connected.hidden) {
               select.replaceChildren();
               if (!outputName) {
@@ -1553,7 +1340,13 @@
             statusEl.textContent = `Não foi possível abrir o site do loopMIDI: ${error.message}`;
           }
         });
+        advanced.addEventListener('click', () => {
+          advancedOpen = !advancedOpen;
+          advanced.setAttribute('aria-expanded', String(advancedOpen));
+          choice.hidden = !advancedOpen;
+        });
         select.addEventListener('change', async () => {
+          advancedOpen = false;
           if (midiPollTimer !== null) clearTimeout(midiPollTimer);
           midiPollTimer = null;
           refreshGeneration += 1;

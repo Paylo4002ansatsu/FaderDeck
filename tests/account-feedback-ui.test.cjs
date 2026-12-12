@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(root, 'client/admin/index.html'), 'utf8')
 const script = fs.readFileSync(path.join(root, 'client/admin/bridge.js'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'client/admin/bridge.css'), 'utf8');
 const desktopOverlay = fs.readFileSync(path.join(root, 'assets/qr-overlay.js'), 'utf8');
+const desktopTemplates = fs.readFileSync(path.join(root, 'assets/qr-overlay.html'), 'utf8');
 
 test('account feedback banner displays the confirmation guidance prominently', () => {
   assert.match(
@@ -79,11 +80,10 @@ test('access page presents split-screen login, signup, reset and authenticated s
 });
 
 test('Electron main-window access modal renders the redesigned account flows', () => {
-  assert.match(desktopOverlay, /className = 'fdqr-card fdqr-access'/);
-  assert.match(desktopOverlay, /className = 'fdqr-identity'/);
-  assert.match(desktopOverlay, /className = 'fdqr-account-panel'/);
-  assert.match(desktopOverlay, /identityTitle\.append\('Seu controlador,'/);
-  assert.match(desktopOverlay, /'no seu bolso\.'/);
+  assert.match(desktopTemplates, /class="fdqr-card fdqr-access"/);
+  assert.match(desktopTemplates, /class="fdqr-identity"/);
+  assert.match(desktopTemplates, /class="fdqr-account-panel"/);
+  assert.match(desktopTemplates, /Seu controlador,<br\s*\/?>no seu bolso\./);
   assert.match(desktopOverlay, /CONFIRMAR SENHA/);
   assert.match(desktopOverlay, /confirmPasswordToggle\.addEventListener\('click'/);
   assert.match(desktopOverlay, /Esqueci minha senha/);
@@ -103,8 +103,8 @@ test('Electron main-window access modal renders the redesigned account flows', (
 });
 
 test('QR modal warns that the local connection is not encrypted', () => {
-  assert.match(desktopOverlay, /Use uma rede confiável: a conexão local não é criptografada/);
-  assert.doesNotMatch(desktopOverlay, /Conexão não é privada/);
+  assert.match(desktopTemplates, /Use uma rede confiável: a conexão local não é criptografada/);
+  assert.doesNotMatch(desktopTemplates, /Conexão não é privada/);
 });
 
 test('only the Electron window injects the update modal', () => {

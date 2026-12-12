@@ -1,0 +1,119 @@
+<template id="fdqr-pairing-template">
+  <div class="fdqr-backdrop">
+    <div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">
+      <button class="fdqr-x" type="button" aria-label="Fechar">×</button>
+      <h2>Conectar celular</h2>
+      <p class="fdqr-sub">Escolha a conexão e escaneie o QR com o celular.</p>
+      <div class="fdqr-midi-guide" hidden>
+        <strong>Configure o MIDI no Windows</strong>
+        <p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>
+        <button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>
+        <p>
+          Passo 2: No loopMIDI, clique no botão '+' para criar uma porta (ex.: FaderDeck) e deixe o
+          programa aberto.
+        </p>
+        <p>Procurando a porta automaticamente…</p>
+      </div>
+      <div data-pairing hidden>
+        <div class="fdqr-pairing-layout">
+          <div class="fdqr-qr">Carregando…</div>
+          <div class="fdqr-pairing-content">
+            <fieldset class="fdqr-mode">
+              <legend>Conexão</legend>
+              <label>
+                <input type="radio" name="fdqr-pairing-mode" value="wifi" />
+                <span><strong>Wi-Fi</strong><small>Rede local</small></span>
+              </label>
+              <label>
+                <input type="radio" name="fdqr-pairing-mode" value="usb" />
+                <span><strong>Cabo USB</strong><small>Ancoragem USB</small></span>
+              </label>
+            </fieldset>
+            <p class="fdqr-network-status" data-network-status role="status"></p>
+            <button class="fdqr-act sec" type="button" data-refresh-network>
+              Procurar conexão
+            </button>
+            <details class="fdqr-network-details">
+              <summary>Detalhes da rede (IP e interface)</summary>
+              <label
+                >Interface
+                <select data-network></select
+              ></label>
+              <p data-network-address></p>
+              <p data-network-other></p>
+            </details>
+            <code class="fdqr-url" hidden></code>
+            <div class="fdqr-btnrow">
+              <button class="fdqr-act" type="button" data-copy hidden>Copiar link</button>
+            </div>
+          </div>
+        </div>
+        <details class="fdqr-pairing-help">
+          <summary>Como conectar pelo cabo USB</summary>
+          <p><strong>Android:</strong> conecte o cabo e ative Ancoragem USB no celular.</p>
+          <p>
+            <strong>iPhone/iPad:</strong> conecte o cabo, confie no computador e ative Acesso
+            Pessoal; no Windows, use Dispositivos Apple ou iTunes.
+          </p>
+        </details>
+        <p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p>
+      </div>
+      <p class="fdqr-status" role="status"></p>
+      <div class="fdqr-midi-footer" hidden>
+        <span data-midi-auto hidden></span>
+        <button
+          class="fdqr-midi-link"
+          type="button"
+          data-midi-advanced
+          hidden
+          aria-expanded="false"
+        >
+          Avançado
+        </button>
+        <label data-midi-choice
+          >Saída MIDI
+          <select data-midi-select></select
+        ></label>
+        <span class="fdqr-midi-feedback" data-midi-feedback role="status"></span>
+      </div>
+      <button class="fdqr-act sec" type="button" data-close>Fechar</button>
+    </div>
+  </div>
+</template>
+
+<template id="fdqr-access-template">
+  <div class="fdqr-backdrop">
+    <div
+      class="fdqr-card fdqr-access"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="fdqr-access-title"
+    >
+      <button class="fdqr-x" type="button" aria-label="Fechar">×</button>
+      <section class="fdqr-identity">
+        <div>
+          <div class="fdqr-identity-brand">
+            <img src="/faderdeck-icon.png" alt="" />
+            <span>FaderDeck</span>
+          </div>
+          <p class="fdqr-identity-kicker">FADERDECK / DESKTOP</p>
+          <h1>Seu controlador,<br />no seu bolso.</h1>
+          <p class="fdqr-identity-description">
+            Controle sua DAW e seus timbres direto do celular ou tablet na rede local.
+          </p>
+        </div>
+        <div class="fdqr-security-pill">
+          <span class="fdqr-security-dot" aria-hidden="true"></span>
+          <span>SESSÃO PROTEGIDA PELO SISTEMA</span>
+        </div>
+      </section>
+      <section class="fdqr-account-panel">
+        <header class="fdqr-account-heading">
+          <h2 id="fdqr-access-title"></h2>
+          <p class="fdqr-sub"></p>
+        </header>
+        <p class="fdqr-access-message" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+  </div>
+</template>
