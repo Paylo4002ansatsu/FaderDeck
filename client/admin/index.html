@@ -308,15 +308,8 @@
             </ol>
           </aside>
           <div class="note">
-            Computador e celular precisam estar no mesmo Wi-Fi. Redes de convidados podem bloquear a
-            comunicação entre aparelhos.
-          </div>
-          <div class="note">
-            Endereço escolhido: <span id="chosen-address" class="ip">Carregando…</span><br /><span
-              class="label"
-              >Outros IPs disponíveis nesta máquina</span
-            >
-            <div id="other-ips" class="other-ips">Carregando…</div>
+            Em Wi-Fi, os aparelhos precisam estar na mesma rede. Redes de convidados podem bloquear
+            a comunicação; no modo USB, ative o tethering no celular.
           </div>
           <div id="status" class="status" role="status" aria-live="polite"></div>
           <div class="footer">
@@ -331,13 +324,19 @@
         </section>
         <section class="card side">
           <h2>Conectar celular</h2>
-          <p>Escolha uma interface e escaneie o QR com a câmera do celular.</p>
-          <p class="note">Use uma rede confiável: a conexão local não é criptografada.</p>
-          <label for="pairing-network">Conexão</label>
-          <select id="pairing-network"></select>
-          <button id="refresh-networks" class="secondary" type="button">
-            Atualizar interfaces
-          </button>
+          <p>Escolha como o celular vai se conectar e escaneie o QR.</p>
+          <fieldset class="connection-mode">
+            <legend>Conexão</legend>
+            <label>
+              <input type="radio" name="pairing-mode" value="wifi" />
+              <span><strong>Wi-Fi</strong><small>Rede local</small></span>
+            </label>
+            <label>
+              <input type="radio" name="pairing-mode" value="usb" />
+              <span><strong>Cabo USB</strong><small>Ancoragem USB</small></span>
+            </label>
+          </fieldset>
+          <button id="refresh-networks" class="secondary" type="button">Procurar conexão</button>
           <p id="network-status" class="note" role="status"></p>
           <details>
             <summary>Como conectar pelo cabo USB</summary>
@@ -356,9 +355,21 @@
               antes do uso.
             </p>
           </details>
-          <div class="qr"><img id="pairing-qr" alt="QR para abrir FaderDeck nesta rede" /></div>
-          <div id="pairing-code" class="code">Carregando…</div>
-          <div id="mobile-url" class="url"></div>
+          <details class="network-details">
+            <summary>Detalhes da rede (IP e interface)</summary>
+            <label class="label" for="pairing-network">Interface disponível</label>
+            <select id="pairing-network"></select>
+            <div id="chosen-address" class="ip"></div>
+            <div id="other-ips" class="other-ips"></div>
+          </details>
+          <div class="pairing-layout">
+            <div class="qr"><img id="pairing-qr" alt="QR para abrir FaderDeck nesta rede" /></div>
+            <div class="pairing-content">
+              <p id="pairing-qr-note" class="qr-note"></p>
+              <div id="pairing-code" class="code">Carregando…</div>
+              <div id="mobile-url" class="url"></div>
+            </div>
+          </div>
           <div class="row">
             <button id="test-phone" type="button">Testar celular</button>
             <button id="renew-token" class="secondary" type="button">Gerar novo código</button>

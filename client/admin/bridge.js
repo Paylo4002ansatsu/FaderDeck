@@ -18,6 +18,8 @@ let token = '';
 let mobileUrl = '';
 let selectedAddress = '';
 let pairingGeneration = 0;
+const PAIRING_MODE_KEY = 'faderdeck.pairing-mode';
+let pairingMode = localStorage.getItem(PAIRING_MODE_KEY) === 'usb' ? 'usb' : 'wifi';
 let accountMode = 'login';
 let confirmationEmail = '';
 let resetFlowState = {
@@ -55,14 +57,16 @@ async function loadPairing() {
   const generation = ++pairingGeneration;
   let pairing;
   try {
-    const query = selectedAddress ? `address=${encodeURIComponent(selectedAddress)}` : 'prefer=usb';
+    const query = new URLSearchParams({ mode: pairingMode });
+    if (selectedAddress) query.set('address', selectedAddress);
     pairing = await requestJson(`/api/pairing?${query}`);
   } catch (error) {
     if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
-    pairing = await requestJson('/api/pairing?prefer=usb');
+    selectedAddress = '';
+    pairing = await requestJson(`/api/pairing?mode=${pairingMode}`);
   }
   if (generation !== pairingGeneration) return;
-  selectedAddress = pairing.ip || '';
+  selectedAddress = pairing.ip === '127.0.0.1' ? '' : pairing.ip || '';
   mobileUrl = pairing.url;
   token = new URLSearchParams(new URL(pairing.url).hash.slice(1)).get('bridgeToken') || '';
   const qr = document.querySelector('#pairing-qr');
@@ -72,34 +76,60 @@ async function loadPairing() {
   document.querySelector('#pairing-code').textContent = token;
   document.querySelector('#mobile-url').textContent = noNetwork ? '' : mobileUrl;
   document.querySelector('#test-phone').disabled = noNetwork;
-  document.querySelector('#chosen-address').textContent = `${pairing.ip}:${pairing.port}`;
+  document.querySelector('#chosen-address').textContent = noNetwork
+    ? 'Nenhum endereço disponível'
+    : `${pairing.ip}:${pairing.port}`;
   const addresses = pairing.addresses || [];
+  const modeAddresses = addresses.filter((item) =>
+    pairingMode === 'usb' ? item.type === 'usb' : item.type === 'lan',
+  );
   const select = document.querySelector('#pairing-network');
-  const optionsKey = addresses
+  const optionsKey = modeAddresses
     .map((item) => `${item.address}:${item.interface}:${item.type}`)
     .join('|');
   if (select.dataset.options !== optionsKey) {
     select.replaceChildren();
-    for (const item of addresses) {
+    for (const item of modeAddresses) {
       const option = document.createElement('option');
       option.value = item.address;
-      option.textContent = `${item.type === 'usb' ? 'Cabo USB (possível)' : 'Wi-Fi / Rede Local'} — ${item.address} (${item.interface})`;
+      option.textContent = `${item.address} (${item.interface})`;
       select.appendChild(option);
     }
     select.dataset.options = optionsKey;
   }
-  select.disabled = addresses.length === 0;
+  select.disabled = modeAddresses.length === 0;
   select.value = selectedAddress;
+  document.querySelector('#pairing-qr-note').textContent =
+    pairingMode === 'usb'
+      ? noNetwork
+        ? 'Conecte o celular por tethering USB e aguarde a detecção da interface.'
+        : 'Interface USB provável detectada. Confirme que é o celular conectado; escaneie este QR local para parear.'
+      : noNetwork
+        ? 'Nenhuma rede Wi-Fi disponível. Conecte-se à rede e atualize.'
+        : 'Escaneie o QR com o celular na mesma rede Wi-Fi.';
   document.querySelector('#network-status').textContent = noNetwork
-    ? 'Nenhum endereço de rede disponível. Conecte a rede e atualize.'
-    : addresses.some((item) => item.type === 'usb')
-      ? 'Possível cabo USB detectado. Confirme a interface e teste a conexão.'
-      : 'Nenhum cabo USB identificado; você pode usar Wi-Fi / Rede Local.';
+    ? pairingMode === 'usb'
+      ? 'Aguardando uma interface de tethering USB. A busca é automática.'
+      : 'Nenhuma interface Wi-Fi / Rede Local disponível.'
+    : pairingMode === 'usb'
+      ? 'Interface de tethering provável disponível; a identificação depende do sistema e do firewall.'
+      : 'Use uma rede confiável: a conexão local não é criptografada.';
   document.querySelector('#other-ips').textContent =
-    addresses
+    modeAddresses
       .filter((item) => item.address !== selectedAddress)
       .map((item) => `${item.address} (${item.interface})`)
       .join(' · ') || 'Nenhum outro IP local detectado';
+}
+
+for (const input of document.querySelectorAll('input[name="pairing-mode"]')) {
+  input.checked = input.value === pairingMode;
+  input.addEventListener('change', () => {
+    if (!input.checked) return;
+    pairingMode = input.value;
+    selectedAddress = '';
+    localStorage.setItem(PAIRING_MODE_KEY, pairingMode);
+    void refreshNetworks();
+  });
 }
 
 async function refreshNetworks() {

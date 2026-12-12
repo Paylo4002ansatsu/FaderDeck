@@ -968,11 +968,23 @@ function createHttpHandler({
           });
         const addresses = networkAddresses();
         const requestedAddress = requestUrl.searchParams.get('address');
+        const mode = requestUrl.searchParams.get('mode');
+        if (mode && mode !== 'usb' && mode !== 'wifi')
+          return sendJson(response, 400, { error: 'Modo de conexão inválido.' });
+        const requestedType = mode === 'usb' ? 'usb' : mode === 'wifi' ? 'lan' : null;
         const selected = requestedAddress
-          ? addresses.find((item) => item.address === requestedAddress)
-          : requestUrl.searchParams.get('prefer') === 'usb'
-            ? addresses.find((item) => item.type === 'usb') || addresses[0]
-            : addresses[0];
+          ? addresses.find(
+              (item) =>
+                item.address === requestedAddress &&
+                (!requestedType || item.type === requestedType),
+            )
+          : mode === 'usb'
+            ? addresses.find((item) => item.type === 'usb')
+            : mode === 'wifi'
+              ? addresses.find((item) => item.type === 'lan')
+              : requestUrl.searchParams.get('prefer') === 'usb'
+                ? addresses.find((item) => item.type === 'usb') || addresses[0]
+                : addresses[0];
         if (requestedAddress && !selected)
           return sendJson(response, 409, {
             code: 'ADDRESS_UNAVAILABLE',

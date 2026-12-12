@@ -12,7 +12,10 @@ A conexão por tethering USB é uma alternativa experimental: a interface é
 identificada por nome ou faixa de IP, o que não comprova o transporte por cabo.
 A comunicação entre o navegador do telefone e o computador depende do sistema,
 das regras de rede e do firewall. Teste o QR e a resposta dos controles no
-aparelho real antes de usar em palco; não há garantia de latência.
+aparelho real antes de usar em palco; não há garantia de latência. A tela local
+permite escolher Wi-Fi ou Cabo USB e lembra a última preferência neste
+computador. O pareamento nos dois modos usa o QR dinâmico da ponte local e seu
+token; o QR do site oficial não estabelece a conexão com a ponte.
 
 O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. Os novos links de pagamento são válidos por uma hora; após esse prazo, é necessário gerar outro link. A compra exige e-mail confirmado no Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada após consulta `payment_check` pelo servidor e execução da RPC transacional. O retorno do checkout fornece identificadores para reconciliação, mas nunca é usado como prova de pagamento. Se o webhook não chegar, o comprador deve usar **Continuar** na InfinitePay para retornar com os identificadores e depois verificar o pagamento no portal; somente o número do pedido não é suficiente para a consulta à InfinitePay.
 

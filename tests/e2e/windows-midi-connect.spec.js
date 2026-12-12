@@ -148,7 +148,7 @@ test('Windows MIDI indicator opens connection directly and selects an available 
   await expect(page.getByText('Saída MIDI: Outro MIDI')).toBeVisible();
 });
 
-test('pairing updates USB interfaces and falls back when the selected cable disconnects', async ({
+test('pairing remembers USB mode and updates the local QR as tethering appears', async ({
   page,
 }) => {
   await setup(page, { available: true });
@@ -166,7 +166,10 @@ test('pairing updates USB interfaces and falls back when the selected cable disc
         json: { code: 'ADDRESS_UNAVAILABLE', error: 'Endereço indisponível' },
       });
     }
-    const ip = requested || (usbConnected ? '192.168.42.2' : '192.168.1.4');
+    const mode = url.searchParams.get('mode');
+    const preferredAddress =
+      mode === 'usb' ? (usbConnected ? '192.168.42.2' : '127.0.0.1') : '192.168.1.4';
+    const ip = requested || preferredAddress;
     return route.fulfill({
       json: {
         ip,
@@ -178,24 +181,35 @@ test('pairing updates USB interfaces and falls back when the selected cable disc
     });
   });
   await page.locator('.midi-status-pill').click();
-  const select = page.locator('[data-network]');
-  await expect(select).toHaveValue('192.168.1.4');
-  usbConnected = true;
-  await expect(select.locator('option')).toHaveCount(2, { timeout: 10000 });
-  await expect(page.locator('[data-network-status]')).toContainText('Possível cabo USB');
-  await select.selectOption('192.168.42.2');
-  await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
-  usbConnected = false;
-  await page.getByRole('button', { name: 'Atualizar interfaces' }).click();
-  await expect(select).toHaveValue('192.168.1.4');
   await expect(page.locator('.fdqr-url')).toContainText('192.168.1.4:8788');
+  await expect(page.locator('[data-pairing] details').last()).toHaveJSProperty('open', false);
+  await page.locator('input[name="fdqr-pairing-mode"][value="usb"]').check();
+  await expect(page.locator('[data-network-status]')).toContainText('Aguardando');
+  usbConnected = true;
+  await expect(page.locator('[data-network-status]')).toContainText(
+    'Interface de tethering provável',
+    {
+      timeout: 10000,
+    },
+  );
+  await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
+  const select = page.locator('[data-network]');
+  await page.locator('.fdqr-network-details summary').click();
+  await expect(select).toHaveValue('192.168.42.2');
+  usbConnected = false;
+  await page.getByRole('button', { name: 'Procurar conexão' }).click();
+  await expect(page.locator('[data-network-status]')).toContainText('Aguardando');
+  await expect(page.locator('.fdqr-url')).toBeHidden();
   await page.getByRole('button', { name: 'Fechar', exact: true }).last().click();
   usbConnected = true;
   await page.locator('.midi-status-pill').click();
-  await expect(page.locator('[data-network]')).toHaveValue('192.168.42.2');
+  await expect(page.locator('input[name="fdqr-pairing-mode"][value="usb"]')).toBeChecked();
+  await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
 });
 
-test('administration selects the current interface and refreshes the QR', async ({ page }) => {
+test('administration remembers Wi-Fi or USB mode and keeps interface details collapsed', async ({
+  page,
+}) => {
   await setup(page);
   await page.route('**/api/pairing*', async (route) => {
     const url = new URL(route.request().url());
@@ -203,7 +217,8 @@ test('administration selects the current interface and refreshes the QR', async 
       { address: '192.168.1.4', interface: 'Wi-Fi', type: 'lan' },
       { address: '192.168.42.2', interface: 'RNDIS', type: 'usb' },
     ];
-    const ip = url.searchParams.get('address') || '192.168.42.2';
+    const mode = url.searchParams.get('mode');
+    const ip = url.searchParams.get('address') || (mode === 'usb' ? '192.168.42.2' : '192.168.1.4');
     await route.fulfill({
       json: {
         ip,
@@ -222,12 +237,45 @@ test('administration selects the current interface and refreshes the QR', async 
   );
   await page.evaluate(() => {
     window.faderDeckApiFetch = window.fetch.bind(window);
-    for (const details of document.querySelectorAll('details')) details.open = true;
+    document.querySelector('.bridge-tools').open = true;
   });
   await page.addScriptTag({ path: path.resolve(__dirname, '../../client/admin/bridge.js') });
+  await expect(page.locator('input[name="pairing-mode"][value="wifi"]')).toBeChecked();
+  await expect(page.locator('#pairing-qr')).toBeVisible();
+  await expect(page.locator('.side > details').first()).toHaveJSProperty('open', false);
+  await page.locator('input[name="pairing-mode"][value="usb"]').check();
+  await expect(page.locator('#mobile-url')).toContainText('192.168.42.2:8788');
+  await page.locator('details.network-details summary').click();
   await expect(page.locator('#pairing-network')).toHaveValue('192.168.42.2');
-  await page.locator('#pairing-network').selectOption('192.168.1.4');
+  await page.locator('input[name="pairing-mode"][value="wifi"]').check();
   await expect(page.locator('#mobile-url')).toContainText('192.168.1.4:8788');
+});
+
+test('pairing QR and controls stack on narrow screens and stay in separate columns on wide screens', async ({
+  page,
+}) => {
+  await setup(page, { available: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.midi-status-pill').click();
+  const layout = page.locator('.fdqr-pairing-layout');
+  await expect(layout).toBeVisible();
+  expect(
+    await layout.evaluate(
+      (element) => window.getComputedStyle(element).gridTemplateColumns.split(' ').length,
+    ),
+  ).toBe(1);
+  const narrowQr = await page.locator('.fdqr-qr').boundingBox();
+  const narrowControls = await page.locator('.fdqr-pairing-content').boundingBox();
+  expect(narrowQr.y + narrowQr.height).toBeLessThanOrEqual(narrowControls.y + 1);
+  await page.setViewportSize({ width: 900, height: 800 });
+  expect(
+    await layout.evaluate(
+      (element) => window.getComputedStyle(element).gridTemplateColumns.split(' ').length,
+    ),
+  ).toBe(2);
+  const wideQr = await page.locator('.fdqr-qr').boundingBox();
+  const wideControls = await page.locator('.fdqr-pairing-content').boundingBox();
+  expect(wideQr.x + wideQr.width).toBeLessThanOrEqual(wideControls.x + 1);
 });
 
 test('Windows detects the newly created loopMIDI port and stops polling', async ({ page }) => {

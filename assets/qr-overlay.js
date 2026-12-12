@@ -45,6 +45,21 @@
   .fdqr-network details{margin-top:8px;font-size:12px;line-height:1.5;color:#a9c4c0}
   .fdqr-network summary{cursor:pointer;color:#2fe0c0}
   .fdqr-network-status{font-size:12px;color:#a9c4c0}
+  .fdqr-pairing-layout{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:18px;align-items:start;min-width:0}
+  .fdqr-pairing-content{display:grid;gap:8px;min-width:0}
+  .fdqr-pairing-content>*{min-width:0}
+  .fdqr-mode{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;border:0;text-align:left}
+  .fdqr-mode legend{margin-bottom:6px;color:#a9c4c0;font-size:12px}
+  .fdqr-mode label{display:flex;flex:1 1 130px;align-items:center;gap:8px;min-width:0;padding:10px;border:1px solid #2a3d3b;border-radius:9px;background:#0c1716;color:#eef8f6;font-size:13px;cursor:pointer}
+  .fdqr-mode label:has(input:checked){border-color:#2fe0c0;background:#102b25}
+  .fdqr-mode input{flex:none;width:16px;height:16px;margin:0;accent-color:#2fe0c0}
+  .fdqr-mode span{display:grid;gap:3px;min-width:0}
+  .fdqr-mode small{color:#a9c4c0;font-size:11px}
+  .fdqr-network-details{color:#a9c4c0;font-size:11px;line-height:1.5}
+  .fdqr-network-details summary{cursor:pointer;color:#a9c4c0}
+  .fdqr-network-details select{width:100%;margin-top:6px;padding:7px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
+  .fdqr-network-details p{margin:5px 0 0;overflow-wrap:anywhere}
+  .fdqr-pairing-note{margin:0;color:#a9c4c0;font-size:12px;line-height:1.5}
   .fdqr-status{min-height:18px;margin:8px 0 0;font-size:13px;color:#a9c4c0}
   .fdqr-status.ok{color:#2fe0c0;font-weight:700}
   .fdqr-card [hidden]{display:none!important}
@@ -75,18 +90,14 @@
   .fdqr-access a{color:#2fe0c0;text-underline-offset:3px}
   .fdqr-access-message{min-height:18px;margin:10px 0 0;color:#a9c4c0;font-size:12px;line-height:1.45}
   .fdqr-access-error{color:#ffb8a8}
-  @media (max-height:560px) and (min-width:600px){
-    .fdqr-card:not(.fdqr-access){width:min(780px,94vw);display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;text-align:left;align-content:start;padding:20px 24px}
-    .fdqr-card:not(.fdqr-access)>h2,.fdqr-card:not(.fdqr-access)>.fdqr-sub,.fdqr-card:not(.fdqr-access)>.fdqr-url,.fdqr-card:not(.fdqr-access)>.fdqr-btnrow,.fdqr-card:not(.fdqr-access)>.fdqr-note,.fdqr-card:not(.fdqr-access)>.fdqr-status{grid-column:2}
-    .fdqr-card:not(.fdqr-access)>.fdqr-qr{grid-column:1;grid-row:1 / span 6}
-    .fdqr-btnrow{justify-content:flex-start}
+  @media (min-width:680px){
+    .fdqr-card:not(.fdqr-access){width:min(760px,90vw);text-align:left}
+    .fdqr-card:not(.fdqr-access) .fdqr-qr{width:100%;min-width:0}
+    .fdqr-card:not(.fdqr-access) .fdqr-qr img{display:block;width:min(100%,240px,42vh);max-width:100%;height:auto}
   }
-  @media (min-width:600px){
-    .fdqr-card:not(.fdqr-access){display:block;width:min(760px,90vw);text-align:left}
-    .fdqr-card:not(.fdqr-access) [data-pairing]{display:grid;grid-template-columns:min(250px,32vw) minmax(0,1fr);column-gap:20px;align-items:start}
-    .fdqr-card:not(.fdqr-access) .fdqr-qr{grid-column:1;grid-row:1 / span 4}
-    .fdqr-card:not(.fdqr-access) .fdqr-network,.fdqr-card:not(.fdqr-access) .fdqr-url,.fdqr-card:not(.fdqr-access) [data-pairing] .fdqr-btnrow,.fdqr-card:not(.fdqr-access) .fdqr-note{grid-column:2}
-    .fdqr-card:not(.fdqr-access) [data-pairing] .fdqr-btnrow{justify-content:flex-start}
+  @media (max-width:679px){
+    .fdqr-pairing-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+    .fdqr-card:not(.fdqr-access) .fdqr-qr img{width:min(100%,220px,32vh);max-width:100%;height:auto}
   }
   @media (max-width:420px){.fdqr-card{padding:22px 16px 18px}}
   .fdqr-backdrop{padding:24px;box-sizing:border-box}
@@ -147,6 +158,7 @@
   let accountStatusGeneration = 0;
   let midiPollTimer = null;
   let pairingPollTimer = null;
+  const PAIRING_MODE_KEY = 'faderdeck.pairing-mode';
 
   function publishAccountStatus(status) {
     renderAccountIndicator(status);
@@ -1294,7 +1306,7 @@
         '<div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">' +
         '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
         '<h2>Conectar celular</h2>' +
-        '<p class="fdqr-sub">Escolha a rede e aponte a câmera do celular para o QR.</p>' +
+        '<p class="fdqr-sub">Escolha Wi-Fi ou Cabo USB e aponte a câmera do celular para o QR local.</p>' +
         '<p class="fdqr-sub">Softwares suportados: ChurchDAW, Kontakt e REAPER.</p>' +
         '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
         '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
@@ -1302,17 +1314,24 @@
         "<p>Passo 2: No loopMIDI, clique no botão '+' para criar uma porta (ex.: FaderDeck) e deixe o programa aberto.</p>" +
         '<p>Procurando a porta automaticamente…</p></div>' +
         '<div data-pairing hidden>' +
-        '<div class="fdqr-network"><label>Conexão <select data-network></select></label>' +
-        '<button class="fdqr-act sec" type="button" data-refresh-network>Atualizar interfaces</button>' +
+        '<div class="fdqr-pairing-layout"><div class="fdqr-qr">Carregando…</div>' +
+        '<div class="fdqr-pairing-content"><fieldset class="fdqr-mode"><legend>Conexão</legend>' +
+        '<label><input type="radio" name="fdqr-pairing-mode" value="wifi"><span><strong>Wi-Fi</strong><small>Rede local</small></span></label>' +
+        '<label><input type="radio" name="fdqr-pairing-mode" value="usb"><span><strong>Cabo USB</strong><small>Ancoragem USB</small></span></label></fieldset>' +
         '<p class="fdqr-network-status" data-network-status role="status"></p>' +
+        '<button class="fdqr-act sec" type="button" data-refresh-network>Procurar conexão</button>' +
+        '<details class="fdqr-network-details"><summary>Detalhes da rede (IP e interface)</summary>' +
+        '<label>Interface <select data-network></select></label><p data-network-address></p>' +
+        '<p data-network-other></p></details>' +
+        '<p class="fdqr-pairing-note" data-pairing-qr-note></p>' +
+        '<code class="fdqr-url"></code>' +
+        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button></div>' +
+        '<p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p></div></div>' +
         '<details><summary>Como conectar pelo cabo USB</summary>' +
         '<p><strong>Android:</strong> conecte o cabo e ative Ancoragem USB nas configurações de rede ou ponto de acesso. Selecione Cabo USB e escaneie o QR.</p>' +
         '<p><strong>iPhone/iPad:</strong> conecte o cabo, use Finder no Mac ou Dispositivos Apple/iTunes no Windows, confie no computador e ative Acesso Pessoal. Selecione Cabo USB e escaneie o QR.</p>' +
         '<p>Se o tráfego passar pelo cabo, não depende do Wi-Fi do palco e pode reduzir interferências. A disponibilidade depende do aparelho, do sistema e do firewall; teste antes do uso.</p></details></div>' +
-        '<div class="fdqr-qr">Carregando…</div>' +
-        '<code class="fdqr-url"></code>' +
-        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button></div>' +
-        '<p class="fdqr-note"></p></div><p class="fdqr-status" role="status"></p>' +
+        '<p class="fdqr-status" role="status"></p>' +
         '<div class="fdqr-midi-footer" hidden><span data-midi-name></span> ' +
         '<button class="fdqr-midi-link" type="button" data-change-midi hidden>alterar</button>' +
         '<div data-midi-choice hidden><label>Saída MIDI <select data-midi-select></select></label> ' +
@@ -1335,9 +1354,25 @@
       const canPair = account?.entitlement?.allowed === true && account?.app_outdated !== true;
       let pairing = null;
       let selectedAddress = '';
+      let pairingMode = localStorage.getItem(PAIRING_MODE_KEY) === 'usb' ? 'usb' : 'wifi';
       let pairingGeneration = 0;
       const networkSelect = modal.querySelector('[data-network]');
       const networkStatus = modal.querySelector('[data-network-status]');
+      const networkModeInputs = [...modal.querySelectorAll('input[name="fdqr-pairing-mode"]')];
+      for (const input of networkModeInputs) {
+        input.checked = input.value === pairingMode;
+        input.addEventListener('change', () => {
+          if (!input.checked) return;
+          pairingMode = input.value;
+          selectedAddress = '';
+          localStorage.setItem(PAIRING_MODE_KEY, pairingMode);
+          pairing = null;
+          qrModal.querySelector('.fdqr-qr').textContent = 'Procurando conexão…';
+          qrModal.querySelector('.fdqr-url').textContent = '';
+          qrModal.querySelector('[data-copy]').disabled = true;
+          void loadPairing();
+        });
+      }
       modal.querySelector('[data-copy]').addEventListener('click', async () => {
         if (!pairing) return;
         try {
@@ -1365,18 +1400,21 @@
         try {
           let result;
           try {
-            const query = selectedAddress
-              ? `address=${encodeURIComponent(selectedAddress)}`
-              : 'prefer=usb';
-            result = await requestJson(`/api/pairing?${query}`);
+            const query = new URLSearchParams({ mode: pairingMode });
+            if (selectedAddress) query.set('address', selectedAddress);
+            result = await requestJson(`/api/pairing?${query.toString()}`);
           } catch (error) {
             if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
-            result = await requestJson('/api/pairing?prefer=usb');
+            selectedAddress = '';
+            result = await requestJson(`/api/pairing?mode=${pairingMode}`);
           }
           if (modal !== qrModal || generation !== pairingGeneration) return;
           pairing = result;
-          selectedAddress = pairing.ip || '';
-          const addresses = pairing.addresses || [];
+          selectedAddress = pairing.ip === '127.0.0.1' ? '' : pairing.ip || '';
+          const allAddresses = pairing.addresses || [];
+          const addresses = allAddresses.filter((item) =>
+            pairingMode === 'usb' ? item.type === 'usb' : item.type === 'lan',
+          );
           const previousOptions = [...networkSelect.options]
             .map((option) => option.value)
             .join('|');
@@ -1388,7 +1426,7 @@
             for (const item of addresses) {
               const option = document.createElement('option');
               option.value = item.address;
-              option.textContent = `${item.type === 'usb' ? 'Cabo USB (possível)' : 'Wi-Fi / Rede Local'} — ${item.address} (${item.interface})`;
+              option.textContent = `${item.address} (${item.interface})`;
               networkSelect.appendChild(option);
             }
             networkSelect.dataset.options = nextOptions;
@@ -1409,13 +1447,29 @@
           modal.querySelector('.fdqr-url').textContent = pairing.url;
           modal.querySelector('.fdqr-url').hidden = noNetwork;
           modal.querySelector('[data-copy]').disabled = noNetwork;
-          networkStatus.textContent = addresses.some((item) => item.type === 'usb')
-            ? 'Possível cabo USB detectado. Confirme a interface e teste a conexão.'
-            : 'Nenhum cabo USB identificado; você pode usar Wi-Fi / Rede Local.';
-          const ips =
-            addresses.map((a) => a.address + ' (' + a.interface + ')').join(' · ') || pairing.ip;
-          modal.querySelector('.fdqr-note').textContent =
-            `IPs deste computador: ${ips}. Use uma rede confiável: a conexão local não é criptografada.`;
+          networkStatus.textContent = noNetwork
+            ? pairingMode === 'usb'
+              ? 'Aguardando uma interface de tethering USB. A busca é automática.'
+              : 'Nenhuma interface Wi-Fi / Rede Local disponível.'
+            : pairingMode === 'usb'
+              ? 'Interface de tethering provável detectada. Confirme que é o celular conectado.'
+              : 'Conectado à rede local. Use uma rede confiável.';
+          const selected = addresses.find((item) => item.address === selectedAddress);
+          modal.querySelector('[data-network-address]').textContent = selected
+            ? `${selected.address} (${selected.interface})`
+            : 'Nenhum endereço disponível';
+          modal.querySelector('[data-network-other]').textContent =
+            addresses
+              .filter((item) => item.address !== selectedAddress)
+              .map((item) => `${item.address} (${item.interface})`)
+              .join(' · ') || 'Nenhuma outra interface deste tipo detectada';
+          modal.querySelector('[data-pairing-qr-note]').textContent = noNetwork
+            ? pairingMode === 'usb'
+              ? 'Ative Ancoragem USB no celular. O QR local aparecerá quando a interface for detectada.'
+              : 'Conecte este computador a uma rede local para gerar o QR.'
+            : pairingMode === 'usb'
+              ? 'Escaneie o QR local para abrir o controlador e parear pelo tethering USB.'
+              : 'Escaneie o QR com o celular na mesma rede Wi-Fi.';
         } catch (error) {
           if (modal !== qrModal || generation !== pairingGeneration) return;
           pairing = null;

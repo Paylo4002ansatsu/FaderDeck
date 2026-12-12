@@ -83,6 +83,16 @@ test('pairing selects only current local addresses and keeps token and origin ch
   assert.match(initial.body.qr, /^data:image\/png;base64,/);
   assert.equal(initial.body.addresses[1].type, 'usb');
 
+  const wifiMode = await request(fixture, '/api/pairing?mode=wifi');
+  assert.equal(wifiMode.body.ip, '192.168.1.4');
+  const usbMode = await request(fixture, '/api/pairing?mode=usb');
+  assert.equal(usbMode.body.ip, '192.168.42.2');
+  assert.equal(
+    (await request(fixture, '/api/pairing?mode=usb&address=192.168.1.4')).body.code,
+    'ADDRESS_UNAVAILABLE',
+  );
+  assert.equal((await request(fixture, '/api/pairing?mode=unknown')).status, 400);
+
   const selected = await request(fixture, '/api/pairing?address=192.168.1.4');
   assert.equal(selected.body.ip, '192.168.1.4');
   assert.equal((await request(fixture, '/api/pairing?address=8.8.8.8')).status, 409);
@@ -103,6 +113,7 @@ test('pairing selects only current local addresses and keeps token and origin ch
     403,
   );
   addresses = addresses.slice(0, 1);
+  assert.equal((await request(fixture, '/api/pairing?mode=usb')).body.ip, '127.0.0.1');
   assert.equal(
     (await request(fixture, '/api/pairing?address=192.168.42.2')).body.code,
     'ADDRESS_UNAVAILABLE',
