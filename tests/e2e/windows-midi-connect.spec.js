@@ -18,6 +18,7 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
     if (pathname === '/api/pairing') {
       return route.fulfill({
         json: {
+          ip: '192.168.1.1',
           url: 'http://192.168.1.1:8788/#bridgeToken=test',
           qr: 'data:image/png;base64,AA==',
           addresses: [],
@@ -133,19 +134,20 @@ test('Windows MIDI indicator opens connection directly and selects an available 
   await page.locator('.midi-status-pill').click();
   await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toBeVisible();
   await expect(page.locator('.fdqr-access')).toHaveCount(0);
-  await expect(page.getByText('Saída MIDI: loopMIDI Port')).toBeVisible();
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('0');
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Conectar celular', exact: true })).toBeVisible();
   await expect(page.locator('.fdqr-midi-connected')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Trocar porta' })).toHaveCount(0);
-  await expect(page.locator('[data-midi-select]')).toBeHidden();
+  await expect(page.locator('[data-midi-select]')).toBeVisible();
   const card = page.getByRole('dialog', { name: 'Conectar celular' });
   expect(await card.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
-  await page.getByRole('button', { name: 'alterar' }).click();
   await page.locator('[data-midi-select]').selectOption({ label: 'Outro MIDI' });
-  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await expect(page.getByText('Saída MIDI: Outro MIDI')).toBeVisible();
+  await expect(page.locator('[data-midi-feedback]')).toHaveText('Alterada ✓');
+  await expect(page.locator('[data-midi-select]')).toHaveValue('1');
+  expect(await page.evaluate(() => window.testMidi.selected)).toBe('Outro MIDI');
+  await expect(page.getByRole('button', { name: 'Aplicar', exact: true })).toHaveCount(0);
 });
 
 test('pairing remembers USB mode and updates the local QR as tethering appears', async ({
@@ -182,17 +184,17 @@ test('pairing remembers USB mode and updates the local QR as tethering appears',
   });
   await page.locator('.midi-status-pill').click();
   await expect(page.locator('.fdqr-url')).toContainText('192.168.1.4:8788');
-  await expect(page.locator('[data-pairing] details').last()).toHaveJSProperty('open', false);
+  for (const details of await page.locator('[data-pairing] details').all())
+    await expect(details).toHaveJSProperty('open', false);
   await page.locator('input[name="fdqr-pairing-mode"][value="usb"]').check();
   await expect(page.locator('[data-network-status]')).toContainText('Aguardando');
+  await expect(page.getByRole('button', { name: 'Copiar link' })).toBeHidden();
   usbConnected = true;
-  await expect(page.locator('[data-network-status]')).toContainText(
-    'Interface de tethering provável',
-    {
-      timeout: 10000,
-    },
-  );
+  await expect(page.locator('[data-network-status]')).toContainText('Conexão USB provável', {
+    timeout: 10000,
+  });
   await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
+  await expect(page.getByRole('button', { name: 'Copiar link' })).toBeVisible();
   const select = page.locator('[data-network]');
   await page.locator('.fdqr-network-details summary').click();
   await expect(select).toHaveValue('192.168.42.2');
@@ -205,6 +207,52 @@ test('pairing remembers USB mode and updates the local QR as tethering appears',
   await page.locator('.midi-status-pill').click();
   await expect(page.locator('input[name="fdqr-pairing-mode"][value="usb"]')).toBeChecked();
   await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
+});
+
+test('unavailable Wi-Fi and MIDI selection failures are visible without a stale link', async ({
+  page,
+}) => {
+  await setup(page, { available: true });
+  await page.route('**/api/pairing*', (route) =>
+    route.fulfill({
+      json: {
+        ip: '127.0.0.1',
+        url: 'http://127.0.0.1:8788/#bridgeToken=test',
+        qr: 'data:image/png;base64,AA==',
+        addresses: [],
+      },
+    }),
+  );
+  await page.evaluate(() => {
+    window.faderDeckMidi.selectOutput = async () => {
+      throw new Error('porta indisponível');
+    };
+  });
+  await page.locator('.midi-status-pill').click();
+  await expect(page.locator('[data-network-status]')).toHaveText(
+    'Sem conexão Wi-Fi ou rede local.',
+  );
+  await expect(page.getByRole('button', { name: 'Copiar link' })).toBeHidden();
+  await page.getByLabel('Saída MIDI').selectOption({ label: 'Outro MIDI' });
+  await expect(page.locator('.fdqr-status')).toContainText('porta indisponível');
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('0');
+});
+
+test('MIDI confirmation is not shown when the selected output cannot be verified', async ({
+  page,
+}) => {
+  await setup(page, { available: true });
+  await page.evaluate(() => {
+    const status = window.faderDeckMidi.status;
+    window.faderDeckMidi.status = async () => {
+      if (window.testMidi.selected) throw new Error('consulta indisponível');
+      return status();
+    };
+  });
+  await page.locator('.midi-status-pill').click();
+  await page.getByLabel('Saída MIDI').selectOption({ label: 'Outro MIDI' });
+  await expect(page.locator('.fdqr-status')).toContainText('consulta indisponível');
+  await expect(page.locator('[data-midi-feedback]')).toBeEmpty();
 });
 
 test('administration remembers Wi-Fi or USB mode and keeps interface details collapsed', async ({
@@ -267,6 +315,8 @@ test('pairing QR and controls stack on narrow screens and stay in separate colum
   const narrowQr = await page.locator('.fdqr-qr').boundingBox();
   const narrowControls = await page.locator('.fdqr-pairing-content').boundingBox();
   expect(narrowQr.y + narrowQr.height).toBeLessThanOrEqual(narrowControls.y + 1);
+  const card = page.getByRole('dialog', { name: 'Conectar celular' });
+  expect(await card.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
   await page.setViewportSize({ width: 900, height: 800 });
   expect(
     await layout.evaluate(
@@ -276,6 +326,8 @@ test('pairing QR and controls stack on narrow screens and stay in separate colum
   const wideQr = await page.locator('.fdqr-qr').boundingBox();
   const wideControls = await page.locator('.fdqr-pairing-content').boundingBox();
   expect(wideQr.x + wideQr.width).toBeLessThanOrEqual(wideControls.x + 1);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  expect(await card.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
 });
 
 test('Windows detects the newly created loopMIDI port and stops polling', async ({ page }) => {
@@ -287,7 +339,7 @@ test('Windows detects the newly created loopMIDI port and stops polling', async 
   await page.getByRole('button', { name: 'Baixar loopMIDI' }).click();
   expect(await page.evaluate(() => window.testMidi.opened)).toBe(true);
   await page.evaluate(() => (window.testMidi.available = true));
-  await expect(page.getByText('Saída MIDI: loopMIDI Port')).toBeVisible({
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('0', {
     timeout: 5000,
   });
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
@@ -309,9 +361,9 @@ test('Windows allows manually selecting a physical output without a loopback por
   });
   await page.locator('.midi-status-pill').click();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'selecionar' }).click();
-  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await expect(page.getByText('Saída MIDI: Synth')).toBeVisible();
+  await page.getByLabel('Saída MIDI').selectOption({ label: 'Synth' });
+  await expect(page.locator('[data-midi-feedback]')).toHaveText('Alterada ✓');
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('0');
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
 });
 
@@ -334,6 +386,34 @@ test('macOS opens the QR without showing the Windows assistant', async ({ page }
   await page.locator('.midi-status-pill').click();
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
-  await expect(page.getByText('Saída MIDI: FaderDeck (virtual)')).toBeVisible();
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('-2');
   expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
+});
+
+test('macOS applies a new output immediately while preserving the MIDI input', async ({ page }) => {
+  await setup(page, { platform: 'darwin' });
+  let outputIndex = -2;
+  let selection;
+  await page.route(/\/api\/ports(?:\/select)?$/, async (route) => {
+    if (new URL(route.request().url()).pathname === '/api/ports/select') {
+      selection = route.request().postDataJSON();
+      outputIndex = selection.outputIndex;
+      return route.fulfill({ json: {} });
+    }
+    return route.fulfill({
+      json: {
+        outputs: [
+          { index: -2, name: 'FaderDeck (virtual)' },
+          { index: 0, name: 'Synth' },
+        ],
+        outputIndex,
+        inputIndex: 2,
+      },
+    });
+  });
+  await page.locator('.midi-status-pill').click();
+  await page.getByLabel('Saída MIDI').selectOption({ label: 'Synth' });
+  await expect(page.locator('[data-midi-feedback]')).toHaveText('Alterada ✓');
+  expect(selection).toEqual({ outputIndex: 0, inputIndex: 2 });
+  await expect(page.getByLabel('Saída MIDI')).toHaveValue('0');
 });

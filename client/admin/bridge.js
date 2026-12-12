@@ -99,21 +99,13 @@ async function loadPairing() {
   }
   select.disabled = modeAddresses.length === 0;
   select.value = selectedAddress;
-  document.querySelector('#pairing-qr-note').textContent =
-    pairingMode === 'usb'
-      ? noNetwork
-        ? 'Conecte o celular por tethering USB e aguarde a detecção da interface.'
-        : 'Interface USB provável detectada. Confirme que é o celular conectado; escaneie este QR local para parear.'
-      : noNetwork
-        ? 'Nenhuma rede Wi-Fi disponível. Conecte-se à rede e atualize.'
-        : 'Escaneie o QR com o celular na mesma rede Wi-Fi.';
   document.querySelector('#network-status').textContent = noNetwork
     ? pairingMode === 'usb'
-      ? 'Aguardando uma interface de tethering USB. A busca é automática.'
-      : 'Nenhuma interface Wi-Fi / Rede Local disponível.'
+      ? 'Aguardando conexão USB.'
+      : 'Sem conexão Wi-Fi ou rede local.'
     : pairingMode === 'usb'
-      ? 'Interface de tethering provável disponível; a identificação depende do sistema e do firewall.'
-      : 'Use uma rede confiável: a conexão local não é criptografada.';
+      ? 'Conexão USB provável detectada; confirme no celular.'
+      : 'Rede local conectada.';
   document.querySelector('#other-ips').textContent =
     modeAddresses
       .filter((item) => item.address !== selectedAddress)

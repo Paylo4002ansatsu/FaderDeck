@@ -66,6 +66,8 @@ npm run check
 
 Para a recuperação de senha, configure o template de e-mail do Supabase para incluir `{{ .Token }}`. As notas do modal de atualização ficam em `### Destaques para você` no [CHANGELOG.md](CHANGELOG.md). O aplicativo baixa o instalador oficial e o abre: no macOS, arraste o FaderDeck para Aplicativos e substitua a versão anterior; no Windows, siga o instalador.
 
+No macOS, o FaderDeck usa automaticamente a porta virtual ou restaura a última saída MIDI escolhida, se disponível. No Windows, ele restaura a saída salva ou procura uma porta FaderDeck/loopMIDI. No modal de conexão, trocar a saída aplica e salva a escolha imediatamente.
+
 Ao abrir o painel desktop, o FaderDeck verifica as releases publicadas e avisa quando há uma versão mais recente. A versão instalada aparece discretamente junto ao indicador de conta. Avisos de conta ou licença podem aparecer primeiro; o aviso opcional volta a aparecer na próxima abertura se a atualização não for instalada.
 
 ## Segurança de versão mínima e publicação

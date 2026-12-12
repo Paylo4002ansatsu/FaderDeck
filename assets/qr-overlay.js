@@ -33,8 +33,8 @@
   .fdqr-x{position:absolute;top:10px;right:12px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:#a9c4c0;font-size:22px;line-height:1;cursor:pointer}
   .fdqr-x:hover{background:rgba(255,255,255,.08);color:#fff}
   .fdqr-qr{display:grid;place-items:center;min-height:0}
-  .fdqr-qr img{width:min(280px,64vw,38vh);height:auto;aspect-ratio:1/1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box}
-  .fdqr-url{display:block;margin:12px 0 10px;padding:9px 10px;border-radius:8px;background:#0c1716;color:#2fe0c0;font:11px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;text-align:left}
+  .fdqr-qr img{width:min(240px,64vw,30vh);height:auto;aspect-ratio:1/1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box}
+  .fdqr-url{display:block;margin:0;padding:7px 9px;border-radius:8px;background:#0c1716;color:#2fe0c0;font:11px/1.4 ui-monospace,Menlo,monospace;word-break:break-all;text-align:left}
   .fdqr-btnrow{display:flex;gap:8px;justify-content:center;margin-bottom:10px}
   .fdqr-act{cursor:pointer;border-radius:9px;border:1px solid #2fe0c0;background:#2fe0c0;color:#0c1716;font:700 13px -apple-system,sans-serif;padding:9px 14px}
   .fdqr-act.sec{background:transparent;color:#2fe0c0}
@@ -45,8 +45,8 @@
   .fdqr-network details{margin-top:8px;font-size:12px;line-height:1.5;color:#a9c4c0}
   .fdqr-network summary{cursor:pointer;color:#2fe0c0}
   .fdqr-network-status{font-size:12px;color:#a9c4c0}
-  .fdqr-pairing-layout{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:18px;align-items:start;min-width:0}
-  .fdqr-pairing-content{display:grid;gap:8px;min-width:0}
+  .fdqr-pairing-layout{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;align-items:start;min-width:0}
+  .fdqr-pairing-content{display:grid;gap:6px;min-width:0}
   .fdqr-pairing-content>*{min-width:0}
   .fdqr-mode{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;border:0;text-align:left}
   .fdqr-mode legend{margin-bottom:6px;color:#a9c4c0;font-size:12px}
@@ -59,16 +59,19 @@
   .fdqr-network-details summary{cursor:pointer;color:#a9c4c0}
   .fdqr-network-details select{width:100%;margin-top:6px;padding:7px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
   .fdqr-network-details p{margin:5px 0 0;overflow-wrap:anywhere}
-  .fdqr-pairing-note{margin:0;color:#a9c4c0;font-size:12px;line-height:1.5}
+  .fdqr-pairing-help{margin:8px 0;color:#a9c4c0;font-size:12px;text-align:left}
+  .fdqr-pairing-help summary{cursor:pointer}
+  .fdqr-pairing-help p{margin:5px 0}
   .fdqr-status{min-height:18px;margin:8px 0 0;font-size:13px;color:#a9c4c0}
   .fdqr-status.ok{color:#2fe0c0;font-weight:700}
   .fdqr-card [hidden]{display:none!important}
   .fdqr-midi-guide{margin:12px 0;padding:12px;border:1px solid #2a5b50;border-radius:10px;background:#102b25;text-align:left;font-size:12px;line-height:1.5}
   .fdqr-midi-guide p{margin:6px 0}
   .fdqr-midi-guide button{margin-top:8px}
-  .fdqr-midi-footer{margin:8px 0;color:#a9c4c0;font-size:11px;line-height:1.4}
-  .fdqr-midi-link{border:0;padding:0;background:transparent;color:#2fe0c0;font:inherit;text-decoration:underline;cursor:pointer}
-  .fdqr-midi-footer select{max-width:100%;margin:8px 0;padding:6px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
+  .fdqr-midi-footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;color:#a9c4c0;font-size:11px;line-height:1.4}
+  .fdqr-midi-footer label{display:flex;align-items:center;gap:6px}
+  .fdqr-midi-footer select{max-width:min(260px,55vw);padding:5px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
+  .fdqr-midi-feedback{color:#2fe0c0}
   #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
   #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
   #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
@@ -93,7 +96,7 @@
   @media (min-width:680px){
     .fdqr-card:not(.fdqr-access){width:min(760px,90vw);text-align:left}
     .fdqr-card:not(.fdqr-access) .fdqr-qr{width:100%;min-width:0}
-    .fdqr-card:not(.fdqr-access) .fdqr-qr img{display:block;width:min(100%,240px,42vh);max-width:100%;height:auto}
+    .fdqr-card:not(.fdqr-access) .fdqr-qr img{display:block;width:min(100%,220px,30vh);max-width:100%;height:auto}
   }
   @media (max-width:679px){
     .fdqr-pairing-layout{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -1306,8 +1309,7 @@
         '<div class="fdqr-card" role="dialog" aria-modal="true" aria-label="Conectar celular">' +
         '<button class="fdqr-x" type="button" aria-label="Fechar">×</button>' +
         '<h2>Conectar celular</h2>' +
-        '<p class="fdqr-sub">Escolha Wi-Fi ou Cabo USB e aponte a câmera do celular para o QR local.</p>' +
-        '<p class="fdqr-sub">Softwares suportados: ChurchDAW, Kontakt e REAPER.</p>' +
+        '<p class="fdqr-sub">Escolha a conexão e escaneie o QR com o celular.</p>' +
         '<div class="fdqr-midi-guide" hidden><strong>Configure o MIDI no Windows</strong>' +
         '<p>Passo 1: Instale e abra o loopMIDI (driver gratuito para Windows).</p>' +
         '<button class="fdqr-act sec" type="button" data-loopmidi>Baixar loopMIDI</button>' +
@@ -1323,19 +1325,16 @@
         '<details class="fdqr-network-details"><summary>Detalhes da rede (IP e interface)</summary>' +
         '<label>Interface <select data-network></select></label><p data-network-address></p>' +
         '<p data-network-other></p></details>' +
-        '<p class="fdqr-pairing-note" data-pairing-qr-note></p>' +
-        '<code class="fdqr-url"></code>' +
-        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy>Copiar link</button></div>' +
-        '<p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p></div></div>' +
-        '<details><summary>Como conectar pelo cabo USB</summary>' +
-        '<p><strong>Android:</strong> conecte o cabo e ative Ancoragem USB nas configurações de rede ou ponto de acesso. Selecione Cabo USB e escaneie o QR.</p>' +
-        '<p><strong>iPhone/iPad:</strong> conecte o cabo, use Finder no Mac ou Dispositivos Apple/iTunes no Windows, confie no computador e ative Acesso Pessoal. Selecione Cabo USB e escaneie o QR.</p>' +
-        '<p>Se o tráfego passar pelo cabo, não depende do Wi-Fi do palco e pode reduzir interferências. A disponibilidade depende do aparelho, do sistema e do firewall; teste antes do uso.</p></details></div>' +
+        '<code class="fdqr-url" hidden></code>' +
+        '<div class="fdqr-btnrow"><button class="fdqr-act" type="button" data-copy hidden>Copiar link</button></div>' +
+        '</div></div>' +
+        '<details class="fdqr-pairing-help"><summary>Como conectar pelo cabo USB</summary>' +
+        '<p><strong>Android:</strong> conecte o cabo e ative Ancoragem USB no celular.</p>' +
+        '<p><strong>iPhone/iPad:</strong> conecte o cabo, confie no computador e ative Acesso Pessoal; no Windows, use Dispositivos Apple ou iTunes.</p></details>' +
+        '<p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p></div>' +
         '<p class="fdqr-status" role="status"></p>' +
-        '<div class="fdqr-midi-footer" hidden><span data-midi-name></span> ' +
-        '<button class="fdqr-midi-link" type="button" data-change-midi hidden>alterar</button>' +
-        '<div data-midi-choice hidden><label>Saída MIDI <select data-midi-select></select></label> ' +
-        '<button class="fdqr-midi-link" type="button" data-apply-midi>Aplicar</button></div></div>' +
+        '<div class="fdqr-midi-footer" hidden><label>Saída MIDI <select data-midi-select></select></label>' +
+        '<span class="fdqr-midi-feedback" data-midi-feedback role="status"></span></div>' +
         '<button class="fdqr-act sec" type="button" data-close>Fechar</button></div>';
       document.body.appendChild(modal);
       document.addEventListener('keydown', onKey, true);
@@ -1369,7 +1368,8 @@
           pairing = null;
           qrModal.querySelector('.fdqr-qr').textContent = 'Procurando conexão…';
           qrModal.querySelector('.fdqr-url').textContent = '';
-          qrModal.querySelector('[data-copy]').disabled = true;
+          qrModal.querySelector('.fdqr-url').hidden = true;
+          qrModal.querySelector('[data-copy]').hidden = true;
           void loadPairing();
         });
       }
@@ -1436,9 +1436,7 @@
           const noNetwork = pairing.ip === '127.0.0.1';
           const qr = modal.querySelector('.fdqr-qr');
           qr.replaceChildren();
-          if (noNetwork) {
-            qr.textContent = 'Nenhum endereço de rede disponível. Conecte a rede e atualize.';
-          } else {
+          if (!noNetwork) {
             const image = document.createElement('img');
             image.alt = 'QR para conectar o celular';
             image.src = pairing.qr;
@@ -1446,14 +1444,14 @@
           }
           modal.querySelector('.fdqr-url').textContent = pairing.url;
           modal.querySelector('.fdqr-url').hidden = noNetwork;
-          modal.querySelector('[data-copy]').disabled = noNetwork;
+          modal.querySelector('[data-copy]').hidden = noNetwork || !pairing.url;
           networkStatus.textContent = noNetwork
             ? pairingMode === 'usb'
-              ? 'Aguardando uma interface de tethering USB. A busca é automática.'
-              : 'Nenhuma interface Wi-Fi / Rede Local disponível.'
+              ? 'Aguardando conexão USB.'
+              : 'Sem conexão Wi-Fi ou rede local.'
             : pairingMode === 'usb'
-              ? 'Interface de tethering provável detectada. Confirme que é o celular conectado.'
-              : 'Conectado à rede local. Use uma rede confiável.';
+              ? 'Conexão USB provável detectada; confirme no celular.'
+              : 'Rede local conectada.';
           const selected = addresses.find((item) => item.address === selectedAddress);
           modal.querySelector('[data-network-address]').textContent = selected
             ? `${selected.address} (${selected.interface})`
@@ -1463,21 +1461,14 @@
               .filter((item) => item.address !== selectedAddress)
               .map((item) => `${item.address} (${item.interface})`)
               .join(' · ') || 'Nenhuma outra interface deste tipo detectada';
-          modal.querySelector('[data-pairing-qr-note]').textContent = noNetwork
-            ? pairingMode === 'usb'
-              ? 'Ative Ancoragem USB no celular. O QR local aparecerá quando a interface for detectada.'
-              : 'Conecte este computador a uma rede local para gerar o QR.'
-            : pairingMode === 'usb'
-              ? 'Escaneie o QR local para abrir o controlador e parear pelo tethering USB.'
-              : 'Escaneie o QR com o celular na mesma rede Wi-Fi.';
         } catch (error) {
           if (modal !== qrModal || generation !== pairingGeneration) return;
           pairing = null;
           selectedAddress = '';
-          qrModal.querySelector('.fdqr-qr').textContent =
-            'Não foi possível carregar o QR. Verifique a conexão com a ponte e tente novamente.';
+          qrModal.querySelector('.fdqr-qr').replaceChildren();
           qrModal.querySelector('.fdqr-url').textContent = '';
-          qrModal.querySelector('[data-copy]').disabled = true;
+          qrModal.querySelector('.fdqr-url').hidden = true;
+          qrModal.querySelector('[data-copy]').hidden = true;
           networkStatus.textContent = `Não foi possível atualizar as interfaces: ${error.message}`;
           console.warn('Não foi possível carregar o pareamento:', error);
         } finally {
@@ -1490,7 +1481,8 @@
         pairing = null;
         qrModal.querySelector('.fdqr-qr').textContent = 'Atualizando QR…';
         qrModal.querySelector('.fdqr-url').textContent = '';
-        qrModal.querySelector('[data-copy]').disabled = true;
+        qrModal.querySelector('.fdqr-url').hidden = true;
+        qrModal.querySelector('[data-copy]').hidden = true;
         void loadPairing();
       });
       modal.querySelector('[data-refresh-network]').addEventListener('click', () => {
@@ -1500,8 +1492,7 @@
 
       if (isWindows || (window.faderDeckMidi?.platform === 'darwin' && canPair)) {
         const select = modal.querySelector('[data-midi-select]');
-        const change = modal.querySelector('[data-change-midi]');
-        const choice = modal.querySelector('[data-midi-choice]');
+        const feedback = modal.querySelector('[data-midi-feedback]');
         let refreshGeneration = 0;
         let currentPorts;
         async function refreshMidi() {
@@ -1522,24 +1513,27 @@
             guide.hidden = !isWindows || outputReady;
             connected.hidden = !outputName && ports.outputs.length === 0;
             if (!connected.hidden) {
-              qrModal.querySelector('[data-midi-name]').textContent = outputName
-                ? `Saída MIDI: ${outputName}`
-                : 'Você também pode selecionar outra saída MIDI.';
-              const previousChoice = choice.hidden ? '' : select.value;
               select.replaceChildren();
+              if (!outputName) {
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = 'Selecione uma saída';
+                placeholder.disabled = true;
+                placeholder.selected = true;
+                select.appendChild(placeholder);
+              }
               for (const port of ports.outputs) {
                 const option = document.createElement('option');
                 option.value = String(port.index);
                 option.textContent = port.name;
-                option.selected = previousChoice
-                  ? String(port.index) === previousChoice
-                  : port.index === ports.outputIndex;
+                option.selected = port.index === ports.outputIndex;
                 select.appendChild(option);
               }
-              change.hidden = ports.outputs.length === 0;
-              change.textContent = outputName ? 'alterar' : 'selecionar';
             }
             updatePairingVisibility();
+            if (isWindows && !outputReady && modal === qrModal)
+              midiPollTimer = setTimeout(refreshMidi, 1500);
+            return outputName;
           } catch (error) {
             if (modal !== qrModal || generation !== refreshGeneration) return;
             if (isWindows) outputReady = false;
@@ -1550,6 +1544,7 @@
           }
           if (isWindows && !outputReady && modal === qrModal)
             midiPollTimer = setTimeout(refreshMidi, 1500);
+          return null;
         }
         qrModal.querySelector('[data-loopmidi]').addEventListener('click', async () => {
           try {
@@ -1558,14 +1553,16 @@
             statusEl.textContent = `Não foi possível abrir o site do loopMIDI: ${error.message}`;
           }
         });
-        change.addEventListener('click', () => {
-          choice.hidden = !choice.hidden;
-        });
-        qrModal.querySelector('[data-apply-midi]').addEventListener('click', async () => {
+        select.addEventListener('change', async () => {
+          if (midiPollTimer !== null) clearTimeout(midiPollTimer);
+          midiPollTimer = null;
+          refreshGeneration += 1;
+          select.disabled = true;
+          feedback.textContent = '';
           try {
+            const port = currentPorts.outputs.find((item) => String(item.index) === select.value);
+            if (!port) throw new Error('A saída MIDI selecionada não está mais disponível.');
             if (isWindows) {
-              const port = currentPorts.outputs.find((item) => String(item.index) === select.value);
-              if (!port) throw new Error('A saída MIDI selecionada não está mais disponível.');
               await window.faderDeckMidi.selectOutput(port.name);
             } else {
               await requestJson('/api/ports/select', {
@@ -1578,11 +1575,18 @@
               });
             }
             if (modal !== qrModal) return;
-            choice.hidden = true;
-            void refreshMidi();
+            const selectedName = await refreshMidi();
+            if (modal === qrModal && selectedName === port.name)
+              feedback.textContent = 'Alterada ✓';
+            else if (modal === qrModal && selectedName !== null)
+              statusEl.textContent = 'Não foi possível confirmar a saída MIDI selecionada.';
           } catch (error) {
-            if (modal === qrModal)
+            if (modal === qrModal) {
+              await refreshMidi();
               statusEl.textContent = `Não foi possível selecionar a saída MIDI: ${error.message}`;
+            }
+          } finally {
+            if (modal === qrModal) select.disabled = false;
           }
         });
         void refreshMidi();

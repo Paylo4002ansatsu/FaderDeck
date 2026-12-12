@@ -202,7 +202,6 @@ test('compatibility messaging names the three supported products throughout the 
     footer,
     fs.readFileSync(path.join(root, 'client', 'index.html'), 'utf8'),
     fs.readFileSync(path.join(root, 'client', 'admin', 'index.html'), 'utf8'),
-    fs.readFileSync(path.join(root, 'assets', 'qr-overlay.js'), 'utf8'),
   ];
   for (const content of appFiles) {
     assert.ok(content);

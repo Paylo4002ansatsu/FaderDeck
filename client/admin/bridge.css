@@ -402,12 +402,6 @@ button:hover {
   width: 100%;
   text-align: center;
 }
-.qr-note {
-  margin: 0 0 10px !important;
-  color: #bdc8c5 !important;
-  font-size: 10px !important;
-  line-height: 1.5 !important;
-}
 .pairing-content .code {
   font-size: 15px;
 }

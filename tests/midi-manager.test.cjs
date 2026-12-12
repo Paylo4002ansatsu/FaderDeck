@@ -235,6 +235,25 @@ test('creates and preserves macOS virtual output, reports duplicate FaderDeck po
   assert.equal(manager.initializeVirtualOutput(), true);
 });
 
+test('restores a saved macOS output and falls back to virtual when unavailable', () => {
+  const { midi, state } = createFakeMidi({ outputNames: ['Synth'] });
+  const manager = createMidiManager({ midi, platform: 'darwin' });
+  manager.initializeVirtualOutput();
+  assert.equal(manager.restorePreferredOutput('Synth'), true);
+  assert.equal(manager.selectedOutputName, 'Synth');
+  manager.shutdown();
+
+  state.outputNames = [];
+  manager.initializeVirtualOutput();
+  assert.equal(manager.restorePreferredOutput('Synth'), false);
+  assert.equal(manager.selectedOutputIndex, VIRTUAL_OUTPUT_INDEX);
+  state.outputNames = ['Synth'];
+  state.failOutput = true;
+  assert.throws(() => manager.restorePreferredOutput('Synth'), /device unavailable/);
+  assert.equal(manager.selectedOutputIndex, VIRTUAL_OUTPUT_INDEX);
+  assert.equal(manager.hasOutput(), true);
+});
+
 test('reports MIDI discovery failures and recovers from failed virtual port initialization', () => {
   const brokenDriver = {
     Output: class {
