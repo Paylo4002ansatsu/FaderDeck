@@ -3,6 +3,23 @@
 Em cada versão, **Destaques para você** reúne as novidades exibidas no aplicativo.
 **Correções & Arquitetura** registra detalhes técnicos para manutenção.
 
+## 1.0.18
+
+### Destaques para você
+
+- Conecte o celular pelo modal simplificado, escolhendo Wi-Fi ou Cabo USB.
+- Consulte o novo guia de conexão para iPhone e Android no site e no guia rápido.
+- Use a seleção automática da saída MIDI e troque de porta diretamente no modal.
+- Comece pelo cadastro no primeiro acesso e volte à tela de login ao sair da conta.
+
+### Correções & Arquitetura
+
+- Detecção experimental de ancoragem USB e separação das interfaces USB e de rede local.
+- Proteção da interface durante a inicialização e o encerramento da sessão.
+- Testes de pareamento, autenticação, atualização e navegação responsiva do guia.
+- O guia usa imagens ilustrativas do modal e espaços reservados para capturas de iOS e Android.
+- A conexão USB depende do aparelho e do sistema; teste com o dispositivo real antes de usar em palco.
+
 ## 1.0.17
 
 ### Destaques para você

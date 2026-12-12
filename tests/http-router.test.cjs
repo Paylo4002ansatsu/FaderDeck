@@ -2,10 +2,14 @@
 
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { createHttpHandler } = require('../bridge/http-router.cjs');
 const { createLoginAttemptLimiter } = require('../bridge/rate-limiter.cjs');
+const { createAccountHistory } = require('../server-utils.cjs');
+const { networkAddresses } = require('../bridge/network-addresses.cjs');
 
 async function createFixture({
   entitlementService,
@@ -13,6 +17,7 @@ async function createFixture({
   updateChecker,
   loginLimiter,
   activateOperationalBridge,
+  accountHistory,
   networkAddresses = () => [],
 } = {}) {
   let port = 0;
@@ -44,6 +49,7 @@ async function createFixture({
       persistLayout: async () => {},
       broadcast() {},
       entitlementService,
+      accountHistory,
       activateOperationalBridge,
       supabaseClient,
       updateChecker,
@@ -83,6 +89,16 @@ test('pairing selects only current local addresses and keeps token and origin ch
   assert.match(initial.body.qr, /^data:image\/png;base64,/);
   assert.equal(initial.body.addresses[1].type, 'usb');
 
+  const wifiMode = await request(fixture, '/api/pairing?mode=wifi');
+  assert.equal(wifiMode.body.ip, '192.168.1.4');
+  const usbMode = await request(fixture, '/api/pairing?mode=usb');
+  assert.equal(usbMode.body.ip, '192.168.42.2');
+  assert.equal(
+    (await request(fixture, '/api/pairing?mode=usb&address=192.168.1.4')).body.code,
+    'ADDRESS_UNAVAILABLE',
+  );
+  assert.equal((await request(fixture, '/api/pairing?mode=unknown')).status, 400);
+
   const selected = await request(fixture, '/api/pairing?address=192.168.1.4');
   assert.equal(selected.body.ip, '192.168.1.4');
   assert.equal((await request(fixture, '/api/pairing?address=8.8.8.8')).status, 409);
@@ -103,6 +119,7 @@ test('pairing selects only current local addresses and keeps token and origin ch
     403,
   );
   addresses = addresses.slice(0, 1);
+  assert.equal((await request(fixture, '/api/pairing?mode=usb')).body.ip, '127.0.0.1');
   assert.equal(
     (await request(fixture, '/api/pairing?address=192.168.42.2')).body.code,
     'ADDRESS_UNAVAILABLE',
@@ -110,6 +127,21 @@ test('pairing selects only current local addresses and keeps token and origin ch
   assert.equal((await request(fixture, '/api/pairing?prefer=usb')).body.ip, '192.168.1.4');
   addresses = [];
   assert.equal((await request(fixture, '/api/pairing?prefer=usb')).body.ip, '127.0.0.1');
+});
+
+test('pairing selects the macOS USB adapter instead of en0 on the same subnet', async (t) => {
+  const entries = networkAddresses(
+    {
+      en0: [{ address: '172.20.10.2', family: 'IPv4', internal: false }],
+      en5: [{ address: '172.20.10.3', family: 'IPv4', internal: false }],
+    },
+    'darwin',
+  );
+  const fixture = await createFixture({ networkAddresses: () => entries });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  assert.equal((await request(fixture, '/api/pairing?mode=usb')).body.ip, '172.20.10.3');
+  assert.equal((await request(fixture, '/api/pairing?mode=wifi')).body.ip, '172.20.10.2');
+  assert.equal((await request(fixture, '/api/pairing?mode=usb&address=172.20.10.2')).status, 409);
 });
 
 test('security and private cache headers cover pages, APIs, preflight and errors', async (t) => {
@@ -134,6 +166,9 @@ test('security and private cache headers cover pages, APIs, preflight and errors
     assert.equal(response.headers.get('access-control-allow-origin'), null, pathname);
     await response.arrayBuffer();
   }
+  const guide = await fetch(`http://127.0.0.1:${fixture.port}/guia-midi-windows.html`);
+  assert.equal(guide.headers.get('x-frame-options'), 'SAMEORIGIN');
+  await guide.arrayBuffer();
 });
 
 test('blocks login after five failures without calling Supabase again until expiry', async (t) => {
@@ -769,9 +804,18 @@ test('exposes device limit details and blocks MIDI while the Individual plan is 
 
 test('account routes mask the email and never return session tokens', async (t) => {
   let session = null;
+  let hasHistory = false;
   let entitlementAllowed = false;
   const calls = [];
   const fixture = await createFixture({
+    accountHistory: {
+      async record() {
+        hasHistory = true;
+      },
+      async hasLoggedInBefore() {
+        return hasHistory;
+      },
+    },
     entitlementService: {
       async startTrial() {
         calls.push('trial-start');
@@ -821,6 +865,7 @@ test('account routes mask the email and never return session tokens', async (t) 
   );
   assert.equal(login.status, 200);
   assert.equal(login.body.session.email, 'a***@e***.com');
+  assert.equal(login.body.has_logged_in_before, true);
   assert.equal(login.body.entitlement.allowed, true);
   assert.equal(calls.filter((name) => name === 'trial-start').length, 1);
   assert.equal(JSON.stringify(login.body).includes('secret-access-token'), false);
@@ -834,7 +879,35 @@ test('account routes mask the email and never return session tokens', async (t) 
   const loggedOut = await request(fixture, '/api/account/logout', {}, 'POST');
   assert.equal(loggedOut.status, 200);
   assert.equal(loggedOut.body.session.authenticated, false);
+  assert.equal(loggedOut.body.has_logged_in_before, true);
   assert.ok(calls.includes('clearCache'));
+});
+
+test('an existing session establishes device login history', async (t) => {
+  let hasHistory = false;
+  const fixture = await createFixture({
+    accountHistory: {
+      async record() {
+        hasHistory = true;
+      },
+      async hasLoggedInBefore() {
+        return hasHistory;
+      },
+    },
+    entitlementService: {
+      async getEntitlement() {
+        return { allowed: true, kind: 'license' };
+      },
+    },
+    supabaseClient: {
+      isSupabaseConfigured: () => true,
+      getCurrentSession: async () => ({ user: { id: 'existing', email: 'user@example.com' } }),
+    },
+  });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const status = await request(fixture, '/api/account/status');
+  assert.equal(status.body.session.authenticated, true);
+  assert.equal(status.body.has_logged_in_before, true);
 });
 
 test('signup starts a trial immediately when Supabase returns a session', async (t) => {
@@ -902,7 +975,11 @@ test('signup starts a trial immediately when Supabase returns a session', async 
 
 test('signup asks users to confirm email when Supabase returns no session', async (t) => {
   const calls = [];
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'faderdeck-history-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const historyFile = path.join(dir, 'history');
   const fixture = await createFixture({
+    accountHistory: createAccountHistory(historyFile),
     supabaseClient: {
       isSupabaseConfigured: () => true,
       async getCurrentSession() {
@@ -917,6 +994,7 @@ test('signup asks users to confirm email when Supabase returns no session', asyn
     },
   });
   t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  assert.equal((await request(fixture, '/api/account/status')).body.has_logged_in_before, false);
 
   const response = await request(
     fixture,
@@ -928,6 +1006,8 @@ test('signup asks users to confirm email when Supabase returns no session', asyn
   assert.equal(response.status, 200);
   assert.equal(response.body.session.authenticated, false);
   assert.equal(response.body.confirmation_required, true);
+  assert.equal(response.body.has_logged_in_before, true);
+  assert.equal(await createAccountHistory(historyFile).hasLoggedInBefore(), true);
   assert.equal(
     response.body.message,
     'Enviamos um link de confirmação para o seu e-mail. Confirme o cadastro antes de entrar.',

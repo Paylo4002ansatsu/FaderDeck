@@ -17,6 +17,7 @@ async function startMain(dataDir, platform) {
     openDialogs: [],
     errors: [],
     scripts: [],
+    styles: [],
     timeouts: [],
     timeoutDelays: [],
     quits: 0,
@@ -63,6 +64,7 @@ async function startMain(dataDir, platform) {
         on: () => {},
         setWindowOpenHandler: () => {},
         getURL: () => 'http://127.0.0.1:8787/',
+        insertCSS: async (css) => calls.styles.push(css),
         executeJavaScript: async (script) => {
           calls.scripts.push(script);
           if (script.includes('window.__fdUpdateCheckPending')) return calls.updateBusy;
@@ -163,6 +165,8 @@ test('fresh installations start without migration dialogs or automatic QR popups
     assert.ok(
       calls.scripts.some((script) => script.includes('window.__fdDesktopVersion = "1.0.10";')),
     );
+    assert.ok(calls.styles.some((css) => css.includes('.fdqr-card')));
+    assert.ok(calls.scripts.some((script) => script.includes('fdqr-pairing-template')));
     assert.equal(
       fs.readFileSync(path.join(dataDir, '.faderdeck-token'), 'utf8'),
       'new-pairing-token',

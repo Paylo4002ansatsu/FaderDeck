@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0e11" />
+    <meta
+      name="description"
+      content="Conecte seu iPhone ou Android ao FaderDeck por cabo USB ou Wi-Fi."
+    />
+    <title>Como conectar o celular · FaderDeck</title>
+    <link rel="icon" href="/favicon.ico?v=1" type="image/x-icon" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/faderdeck-icon.png" />
+    <link rel="stylesheet" href="../guia-midi-windows.css" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./tabs.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo principal</a>
+    <header class="topbar shell">
+      <a class="brand" href="/" aria-label="FaderDeck, página inicial">
+        <span class="brand-mark" aria-hidden="true"><img src="/faderdeck-icon.png" alt="" /></span>
+        <span>FADERDECK</span>
+      </a>
+      <nav aria-label="Navegação do guia">
+        <a href="/">Início</a>
+        <a href="/guia-midi-windows.html">Instalação e MIDI</a>
+        <a href="#problemas">Solução de problemas</a>
+      </nav>
+    </header>
+
+    <main class="shell" id="conteudo">
+      <section class="guide-hero">
+        <span class="eyebrow">GUIA DE CONEXÃO · CELULAR + COMPUTADOR</span>
+        <h1>Seu celular, <span>no controle.</span></h1>
+        <p>
+          Escolha seu aparelho e conecte ao FaderDeck pelo cabo USB ou pela rede Wi-Fi. O QR usado
+          na conexão é gerado no aplicativo do computador, não nesta página.
+        </p>
+        <div class="guide-route" aria-label="Resumo da conexão">
+          <span>01 · PREPARE O CELULAR</span><span aria-hidden="true">→</span>
+          <span>02 · ABRA O FADERDECK</span><span aria-hidden="true">→</span>
+          <span>03 · LEIA O QR LOCAL</span>
+        </div>
+      </section>
+
+      <aside class="guide-notice">
+        <strong>Antes de começar</strong>
+        <p>
+          Abra o FaderDeck no computador e entre na sua conta. No Windows, instale e mantenha o
+          loopMIDI aberto; no Mac, a porta MIDI é criada automaticamente.
+          <a href="/guia-midi-windows.html">Veja o guia de instalação e MIDI.</a>
+        </p>
+        <p>
+          O USB é uma alternativa experimental para palco e ensaios: a detecção é aproximada e
+          depende do aparelho, do sistema e do firewall. Teste a conexão e os controles no aparelho
+          real antes de tocar.
+        </p>
+      </aside>
+
+      <div class="platform-intro">
+        <div>
+          <span class="eyebrow">ESCOLHA SEU APARELHO</span>
+          <h2>Como você vai conectar?</h2>
+        </div>
+        <div class="platform-tabs" role="tablist" aria-label="Tipo de celular" hidden>
+          <button
+            type="button"
+            role="tab"
+            id="tab-iphone"
+            aria-controls="iphone"
+            aria-selected="true"
+          >
+            iPhone <small>iOS</small>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-android"
+            aria-controls="android"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Android
+          </button>
+        </div>
+      </div>
+
+      <section class="guide-platform" id="iphone" aria-labelledby="iphone-title">
+        <div class="platform-heading">
+          <span class="platform-icon" aria-hidden="true">01</span>
+          <div>
+            <p>SEU APARELHO</p>
+            <h2 id="iphone-title">iPhone <span>· iOS</span></h2>
+          </div>
+        </div>
+        <section class="method" aria-labelledby="iphone-usb-title">
+          <div class="method-header">
+            <div>
+              <span class="eyebrow">MÉTODO 01</span>
+              <h3 id="iphone-usb-title">Cabo USB</h3>
+            </div>
+            <span class="method-badge">RECOMENDADO PARA PALCO E ENSAIOS</span>
+          </div>
+          <ol class="guide-steps">
+            <li>
+              <span class="step-index">01</span>
+              <div>
+                <h4>Conecte o cabo</h4>
+                <p>
+                  Conecte o iPhone ao Mac ou PC com um cabo USB-C ou Lightning que transmita dados.
+                  Toque em <strong>Confiar</strong> no iPhone, se solicitado.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">02</span>
+              <div>
+                <h4>Ative o Acesso Pessoal</h4>
+                <p>
+                  Abra <strong>Ajustes → Acesso Pessoal</strong> e ative
+                  <strong>Permitir a Outros Conectar</strong>. Se aparecer a opção
+                  <strong>Apenas USB</strong>, selecione-a.
+                </p>
+                <figure class="guide-figure phone-figure">
+                  <a
+                    href="/images/guia/ios-acesso-pessoal.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar referência de Acesso Pessoal em outra aba"
+                  >
+                    <img
+                      src="/images/guia/ios-acesso-pessoal.png"
+                      alt="Referência visual da tela Acesso Pessoal do iPhone"
+                      width="600"
+                      height="1200"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    iPhone · Ajustes → Acesso Pessoal. Toque na imagem para ampliar.
+                  </figcaption>
+                </figure>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">03</span>
+              <div>
+                <h4>Leia o QR no FaderDeck</h4>
+                <p>
+                  No computador, abra <strong>Conectar celular → Cabo USB</strong>. Quando a conexão
+                  aparecer, escaneie o QR local com a câmera do iPhone e abra o link.
+                </p>
+                <figure class="guide-figure">
+                  <a
+                    href="/images/guia/faderdeck-modal-usb.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar exemplo do modal Cabo USB em outra aba"
+                  >
+                    <img
+                      src="/images/guia/faderdeck-modal-usb.png"
+                      alt="Modal Conectar celular do FaderDeck com Cabo USB selecionado e QR de exemplo"
+                      width="1620"
+                      height="980"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    Modal do FaderDeck · endereço e QR de exemplo. Toque na imagem para ampliar.
+                  </figcaption>
+                </figure>
+              </div>
+            </li>
+          </ol>
+          <p class="method-note">
+            No Windows, pode ser necessário instalar o app Dispositivos Apple ou o iTunes para
+            reconhecer o iPhone via USB.
+          </p>
+        </section>
+        <section class="method" aria-labelledby="iphone-wifi-title">
+          <div class="method-header">
+            <div>
+              <span class="eyebrow">MÉTODO 02</span>
+              <h3 id="iphone-wifi-title">Wi-Fi <span>· rede local</span></h3>
+            </div>
+          </div>
+          <ol class="guide-steps compact">
+            <li>
+              <span class="step-index">01</span>
+              <div>
+                <h4>Use a mesma rede</h4>
+                <p>
+                  Conecte o computador e o iPhone à mesma rede Wi-Fi, sem isolamento entre
+                  dispositivos.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">02</span>
+              <div>
+                <h4>Abra a conexão</h4>
+                <p>No FaderDeck, selecione <strong>Conectar celular → Wi-Fi</strong>.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">03</span>
+              <div>
+                <h4>Escaneie ou copie o link</h4>
+                <p>
+                  Leia o QR com a câmera do iPhone ou copie o link e abra-o no navegador do celular.
+                </p>
+                <figure class="guide-figure">
+                  <a
+                    href="/images/guia/faderdeck-modal-wifi.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar exemplo do modal Wi-Fi em outra aba"
+                  >
+                    <img
+                      src="/images/guia/faderdeck-modal-wifi.png"
+                      alt="Modal Conectar celular do FaderDeck com Wi-Fi selecionado e QR de exemplo"
+                      width="1620"
+                      height="980"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    Modal do FaderDeck · endereço e QR de exemplo. Toque na imagem para ampliar.
+                  </figcaption>
+                </figure>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </section>
+
+      <section class="guide-platform" id="android" aria-labelledby="android-title">
+        <div class="platform-heading">
+          <span class="platform-icon" aria-hidden="true">02</span>
+          <div>
+            <p>SEU APARELHO</p>
+            <h2 id="android-title">Android</h2>
+          </div>
+        </div>
+        <section class="method" aria-labelledby="android-usb-title">
+          <div class="method-header">
+            <div>
+              <span class="eyebrow">MÉTODO 01</span>
+              <h3 id="android-usb-title">Cabo USB</h3>
+            </div>
+            <span class="method-badge">RECOMENDADO PARA PALCO E ENSAIOS</span>
+          </div>
+          <ol class="guide-steps">
+            <li>
+              <span class="step-index">01</span>
+              <div>
+                <h4>Conecte o cabo</h4>
+                <p>Conecte o Android ao computador com um cabo USB que transmita dados.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">02</span>
+              <div>
+                <h4>Ative a Ancoragem USB</h4>
+                <p>
+                  Abra <strong>Configurações → Rede e internet</strong> (ou
+                  <strong>Conexões</strong>) → <strong>Roteador Wi-Fi e ancoragem</strong> e ative
+                  <strong>Ancoragem USB</strong>. Os nomes podem variar conforme o aparelho.
+                </p>
+                <figure class="guide-figure phone-figure">
+                  <a
+                    href="/images/guia/android-ancoragem-usb.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar referência de Ancoragem USB em outra aba"
+                  >
+                    <img
+                      src="/images/guia/android-ancoragem-usb.png"
+                      alt="Referência visual da tela Ancoragem USB do Android"
+                      width="600"
+                      height="1200"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>Android · Ancoragem USB. Toque na imagem para ampliar.</figcaption>
+                </figure>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">03</span>
+              <div>
+                <h4>Leia o QR no FaderDeck</h4>
+                <p>
+                  No computador, abra <strong>Conectar celular → Cabo USB</strong>. Quando a conexão
+                  aparecer, escaneie o QR local com a câmera do celular e abra o link.
+                </p>
+                <figure class="guide-figure">
+                  <a
+                    href="/images/guia/faderdeck-modal-usb.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar exemplo do modal Cabo USB em outra aba"
+                  >
+                    <img
+                      src="/images/guia/faderdeck-modal-usb.png"
+                      alt="Modal Conectar celular do FaderDeck com Cabo USB selecionado e QR de exemplo"
+                      width="1620"
+                      height="980"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    Modal do FaderDeck · endereço e QR de exemplo. Toque na imagem para ampliar.
+                  </figcaption>
+                </figure>
+              </div>
+            </li>
+          </ol>
+        </section>
+        <section class="method" aria-labelledby="android-wifi-title">
+          <div class="method-header">
+            <div>
+              <span class="eyebrow">MÉTODO 02</span>
+              <h3 id="android-wifi-title">Wi-Fi <span>· rede local</span></h3>
+            </div>
+          </div>
+          <ol class="guide-steps compact">
+            <li>
+              <span class="step-index">01</span>
+              <div>
+                <h4>Use a mesma rede</h4>
+                <p>
+                  Conecte o computador e o Android à mesma rede Wi-Fi, sem isolamento entre
+                  dispositivos.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">02</span>
+              <div>
+                <h4>Abra a conexão</h4>
+                <p>No FaderDeck, selecione <strong>Conectar celular → Wi-Fi</strong>.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-index">03</span>
+              <div>
+                <h4>Escaneie ou copie o link</h4>
+                <p>
+                  Leia o QR com a câmera do celular ou copie o link e abra-o no navegador do
+                  Android.
+                </p>
+                <figure class="guide-figure">
+                  <a
+                    href="/images/guia/faderdeck-modal-wifi.png"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Ampliar exemplo do modal Wi-Fi em outra aba"
+                  >
+                    <img
+                      src="/images/guia/faderdeck-modal-wifi.png"
+                      alt="Modal Conectar celular do FaderDeck com Wi-Fi selecionado e QR de exemplo"
+                      width="1620"
+                      height="980"
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    Modal do FaderDeck · endereço e QR de exemplo. Toque na imagem para ampliar.
+                  </figcaption>
+                </figure>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </section>
+
+      <section class="troubleshooting" id="problemas" aria-labelledby="troubleshooting-title">
+        <span class="eyebrow">RESOLVA EM POUCOS PASSOS</span>
+        <h2 id="troubleshooting-title">Solução rápida de problemas</h2>
+        <div class="trouble-grid">
+          <article>
+            <h3>O USB não aparece?</h3>
+            <p>
+              No iPhone, ative os Dados Celulares e confira se seu plano permite Acesso Pessoal.
+              Reconecte o cabo de dados, confirme a confiança e use
+              <strong>Procurar conexão</strong>. No Android, confirme que a ancoragem está ativa.
+            </p>
+          </article>
+          <article>
+            <h3>O Wi-Fi não conecta?</h3>
+            <p>
+              Confira se ambos estão na mesma rede e se o firewall ou o isolamento de clientes não
+              bloqueia a conexão. Evite redes de convidados.
+            </p>
+          </article>
+          <article>
+            <h3>Quer voltar mais rápido?</h3>
+            <p>
+              Mantenha o navegador aberto ou salve a página na Tela de Início. Se o endereço mudar,
+              abra <strong>Conectar celular</strong> e escaneie o novo QR.
+            </p>
+          </article>
+        </div>
+        <p class="security-note">
+          Use uma rede confiável: a conexão local não é criptografada. Não compartilhe o QR ou o
+          link de pareamento, pois ele contém o código de acesso.
+        </p>
+      </section>
+    </main>
+    <footer class="footer shell">
+      <span>FaderDeck · Guia de conexão</span>
+      <nav aria-label="Links institucionais">
+        <a href="/">Início</a><a href="/guia-midi-windows.html">Guia de instalação</a
+        ><a href="/privacidade.html">Privacidade</a>
+      </nav>
+    </footer>
+  </body>
+</html>

@@ -122,14 +122,6 @@ async function autoShowQrIfNeeded() {
 }
 
 // ---------- janela do painel ----------
-function overlaySource() {
-  try {
-    return fs.readFileSync(path.join(__dirname, 'assets', 'qr-overlay.js'), 'utf8');
-  } catch {
-    return '';
-  }
-}
-
 function openExternalUrl(value) {
   const target = safeExternalUrl(value);
   if (!target) return;
@@ -149,9 +141,13 @@ function reportPanelError(error) {
 
 function openPanel() {
   if (panelWindow && !panelWindow.isDestroyed()) {
-    panelWindow.show();
-    panelWindow.focus();
-    return panelLoaded;
+    const existingWindow = panelWindow;
+    return panelLoaded.then(() => {
+      if (!existingWindow.isDestroyed()) {
+        existingWindow.show();
+        existingWindow.focus();
+      }
+    });
   }
   const window = new BrowserWindow({
     width: 1180,
@@ -199,14 +195,25 @@ function openPanel() {
           console.error('Não foi possível verificar atualizações no painel:', error);
         }
       }
-      const overlay = overlaySource();
-      if (overlay && !window.isDestroyed()) {
+      if (!window.isDestroyed()) {
         try {
+          const overlay = fs.readFileSync(path.join(__dirname, 'assets', 'qr-overlay.js'), 'utf8');
+          const overlayStyles = fs.readFileSync(
+            path.join(__dirname, 'assets', 'qr-overlay.css'),
+            'utf8',
+          );
+          const overlayTemplates = fs.readFileSync(
+            path.join(__dirname, 'assets', 'qr-overlay.html'),
+            'utf8',
+          );
+          await contents.insertCSS(overlayStyles);
           await contents.executeJavaScript(
-            `window.__fdDesktopVersion = ${JSON.stringify(app.getVersion())};\n${overlay}`,
+            `window.__fdDesktopVersion = ${JSON.stringify(app.getVersion())};\n` +
+              `window.__fdQrTemplates = ${JSON.stringify(overlayTemplates)};\n${overlay}`,
           );
         } catch (error) {
           console.error('Não foi possível iniciar o painel de conta:', error);
+          throw error;
         }
       }
       if (!window.isDestroyed()) {

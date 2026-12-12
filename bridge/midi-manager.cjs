@@ -190,6 +190,23 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
     return { ...ports, outputIndex: selectedOutputIndex, inputIndex: selectedInputIndex };
   }
 
+  function restorePreferredOutput(preferredName) {
+    if (!preferredName) return false;
+    const ports = listPorts();
+    if (ports.warning) throw new Error(ports.warning);
+    const preferred = ports.outputs.find((port) => port.name === preferredName);
+    if (!preferred) return false;
+    if (preferred.index !== selectedOutputIndex || !midiOutput) {
+      try {
+        selectPorts(preferred.index, selectedInputIndex);
+      } catch (error) {
+        if (virtualOutput) selectPorts(VIRTUAL_OUTPUT_INDEX, NO_MIDI_PORT);
+        throw error;
+      }
+    }
+    return true;
+  }
+
   function send(bytes) {
     if (!midiOutput || selectedOutputIndex === NO_MIDI_PORT)
       throw new Error('Selecione uma saída MIDI na tela da ponte.');
@@ -217,6 +234,7 @@ function createMidiManager({ midi, platform = process.platform, broadcast = () =
     closePorts,
     selectPorts,
     autoSelectWindowsOutput,
+    restorePreferredOutput,
     send,
     shutdown,
     hasOutput: () => Boolean(midiOutput),

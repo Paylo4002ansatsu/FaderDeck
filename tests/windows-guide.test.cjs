@@ -49,6 +49,8 @@ test('published and installed guides link home and include their Windows guide a
   assert.equal(clientGuideCss, docsGuideCss);
   assert.match(docsGuide, /<a href="index\.html">Início<\/a>/);
   assert.match(clientGuide, /<a href="index\.html">Início<\/a>/);
+  assert.match(docsGuide, /href="\/guia\/"/);
+  assert.match(clientGuide, /href="https:\/\/faderdeck\.com\.br\/guia\/" target="_blank"/);
   for (const guide of [docsGuide, clientGuide]) {
     assert.match(guide, /<link rel="stylesheet" href="guia-midi-windows\.css"/);
     assert.doesNotMatch(guide, /<style[\s>]/);
@@ -202,7 +204,6 @@ test('compatibility messaging names the three supported products throughout the 
     footer,
     fs.readFileSync(path.join(root, 'client', 'index.html'), 'utf8'),
     fs.readFileSync(path.join(root, 'client', 'admin', 'index.html'), 'utf8'),
-    fs.readFileSync(path.join(root, 'assets', 'qr-overlay.js'), 'utf8'),
   ];
   for (const content of appFiles) {
     assert.ok(content);

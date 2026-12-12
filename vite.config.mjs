@@ -20,6 +20,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.join(repositoryRoot, 'docs/index.html'),
+        connectionGuide: path.join(repositoryRoot, 'docs/guia/index.html'),
         windowsGuide: path.join(repositoryRoot, 'docs/guia-midi-windows.html'),
         terms: path.join(repositoryRoot, 'docs/termos.html'),
         privacy: path.join(repositoryRoot, 'docs/privacidade.html'),

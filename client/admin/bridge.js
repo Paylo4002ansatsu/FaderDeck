@@ -18,6 +18,8 @@ let token = '';
 let mobileUrl = '';
 let selectedAddress = '';
 let pairingGeneration = 0;
+const PAIRING_MODE_KEY = 'faderdeck.pairing-mode';
+let pairingMode = localStorage.getItem(PAIRING_MODE_KEY) === 'usb' ? 'usb' : 'wifi';
 let accountMode = 'login';
 let confirmationEmail = '';
 let resetFlowState = {
@@ -55,14 +57,17 @@ async function loadPairing() {
   const generation = ++pairingGeneration;
   let pairing;
   try {
-    const query = selectedAddress ? `address=${encodeURIComponent(selectedAddress)}` : 'prefer=usb';
+    const query = new URLSearchParams({ mode: pairingMode });
+    if (selectedAddress) query.set('address', selectedAddress);
     pairing = await requestJson(`/api/pairing?${query}`);
   } catch (error) {
+    if (generation !== pairingGeneration) return;
     if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
-    pairing = await requestJson('/api/pairing?prefer=usb');
+    selectedAddress = '';
+    pairing = await requestJson(`/api/pairing?mode=${pairingMode}`);
   }
   if (generation !== pairingGeneration) return;
-  selectedAddress = pairing.ip || '';
+  selectedAddress = pairing.ip === '127.0.0.1' ? '' : pairing.ip || '';
   mobileUrl = pairing.url;
   token = new URLSearchParams(new URL(pairing.url).hash.slice(1)).get('bridgeToken') || '';
   const qr = document.querySelector('#pairing-qr');
@@ -72,34 +77,61 @@ async function loadPairing() {
   document.querySelector('#pairing-code').textContent = token;
   document.querySelector('#mobile-url').textContent = noNetwork ? '' : mobileUrl;
   document.querySelector('#test-phone').disabled = noNetwork;
-  document.querySelector('#chosen-address').textContent = `${pairing.ip}:${pairing.port}`;
+  document.querySelector('#chosen-address').textContent = noNetwork
+    ? 'Nenhum endereço disponível'
+    : `${pairing.ip}:${pairing.port}`;
   const addresses = pairing.addresses || [];
+  const modeAddresses = addresses.filter((item) =>
+    pairingMode === 'usb' ? item.type === 'usb' : item.type === 'lan',
+  );
   const select = document.querySelector('#pairing-network');
-  const optionsKey = addresses
+  const optionsKey = modeAddresses
     .map((item) => `${item.address}:${item.interface}:${item.type}`)
     .join('|');
   if (select.dataset.options !== optionsKey) {
     select.replaceChildren();
-    for (const item of addresses) {
+    for (const item of modeAddresses) {
       const option = document.createElement('option');
       option.value = item.address;
-      option.textContent = `${item.type === 'usb' ? 'Cabo USB (possível)' : 'Wi-Fi / Rede Local'} — ${item.address} (${item.interface})`;
+      option.textContent = `${item.type === 'usb' ? 'Cabo USB' : 'Wi-Fi'} — ${item.address}`;
       select.appendChild(option);
     }
     select.dataset.options = optionsKey;
   }
-  select.disabled = addresses.length === 0;
+  select.disabled = modeAddresses.length === 0;
   select.value = selectedAddress;
+  select.hidden = pairingMode === 'usb' && modeAddresses.length <= 1;
+  document.querySelector('#pairing-network-label').hidden = select.hidden;
   document.querySelector('#network-status').textContent = noNetwork
-    ? 'Nenhum endereço de rede disponível. Conecte a rede e atualize.'
-    : addresses.some((item) => item.type === 'usb')
-      ? 'Possível cabo USB detectado. Confirme a interface e teste a conexão.'
-      : 'Nenhum cabo USB identificado; você pode usar Wi-Fi / Rede Local.';
+    ? pairingMode === 'usb'
+      ? 'Aguardando conexão USB.'
+      : 'Sem conexão Wi-Fi ou rede local.'
+    : pairingMode === 'usb'
+      ? `Cabo USB — ${pairing.ip} (confirme no celular).`
+      : `Wi-Fi — ${pairing.ip}`;
   document.querySelector('#other-ips').textContent =
-    addresses
+    modeAddresses
       .filter((item) => item.address !== selectedAddress)
       .map((item) => `${item.address} (${item.interface})`)
       .join(' · ') || 'Nenhum outro IP local detectado';
+}
+
+for (const input of document.querySelectorAll('input[name="pairing-mode"]')) {
+  input.checked = input.value === pairingMode;
+  input.addEventListener('change', () => {
+    if (!input.checked) return;
+    pairingMode = input.value;
+    selectedAddress = '';
+    mobileUrl = '';
+    localStorage.setItem(PAIRING_MODE_KEY, pairingMode);
+    document.querySelector('#pairing-qr').hidden = true;
+    document.querySelector('#mobile-url').textContent = '';
+    document.querySelector('#test-phone').disabled = true;
+    document.querySelector('#pairing-network').hidden = true;
+    document.querySelector('#pairing-network-label').hidden = true;
+    document.querySelector('#network-status').textContent = 'Procurando conexão…';
+    void refreshNetworks();
+  });
 }
 
 async function refreshNetworks() {
@@ -112,6 +144,8 @@ async function refreshNetworks() {
     document.querySelector('#pairing-qr').hidden = true;
     document.querySelector('#mobile-url').textContent = '';
     document.querySelector('#test-phone').disabled = true;
+    document.querySelector('#pairing-network').hidden = true;
+    document.querySelector('#pairing-network-label').hidden = true;
     document.querySelector('#network-status').textContent =
       `Não foi possível atualizar as interfaces: ${error.message}`;
   }
@@ -868,6 +902,7 @@ document.querySelector('#account-logout').addEventListener('click', async () => 
   try {
     const status = await requestJson('/api/account/logout', { method: 'POST' });
     renderAccountStatus(status);
+    setAccountMode('login');
     accountMessageElement.textContent = 'Sessão encerrada.';
   } catch (error) {
     accountMessageElement.textContent = error.message;

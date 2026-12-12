@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 let bridge;
 let dataDirectory;
@@ -76,7 +77,15 @@ test('desktop quick guide opens from the real panel and displays the REAPER guid
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:${bridge.server.address().port}/`);
     await expect(page.locator('.rail-footer')).toBeVisible();
-    await page.addScriptTag({ path: path.join(__dirname, '../../assets/qr-overlay.js') });
+    await page.route('**/api/account/status', (route) =>
+      route.fulfill({
+        json: {
+          session: { authenticated: true },
+          entitlement: { allowed: true, kind: 'trial' },
+        },
+      }),
+    );
+    await installDesktopOverlay(page);
 
     await page.getByRole('button', { name: 'Guia rápido e MIDI Learn' }).click();
     const dialog = page.getByRole('dialog', { name: 'Guia rápido e MIDI Learn' });
@@ -86,7 +95,7 @@ test('desktop quick guide opens from the real panel and displays the REAPER guid
     const reaper = guide.locator('#reaper');
     await expect(reaper.getByRole('heading', { name: 'REAPER' })).toBeVisible();
     const screenshots = reaper.locator('img');
-    await expect(screenshots).toHaveCount(7);
+    await expect(screenshots).toHaveCount(8);
     for (const image of await screenshots.all()) {
       await image.scrollIntoViewIfNeeded();
       await expect(image).toHaveJSProperty('complete', true);

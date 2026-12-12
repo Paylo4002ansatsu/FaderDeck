@@ -1,9 +1,178 @@
 'use strict';
 
+/* global window */
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
+const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
 const root = path.resolve(__dirname, '../..');
+
+for (const hasHistory of [false, true]) {
+  test(`desktop opens ${hasHistory ? 'login' : 'signup'} according to device history`, async ({
+    page,
+  }) => {
+    await page.route('**/api/**', (route) =>
+      route.fulfill({
+        json: {
+          session: { authenticated: false },
+          has_logged_in_before: hasHistory,
+          entitlement: { allowed: false },
+          supabase_configured: true,
+        },
+      }),
+    );
+    await page.goto('/');
+    await page.setContent(
+      '<!doctype html><html><body><main id="root">Conteúdo</main></body></html>',
+    );
+    await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+    await installDesktopOverlay(page);
+    await expect(
+      page.getByRole('tab', { name: hasHistory ? 'Entrar' : 'Criar conta', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#root')).toBeHidden();
+    await page
+      .getByRole('tab', { name: hasHistory ? 'Criar conta' : 'Entrar', exact: true })
+      .click();
+    await expect(
+      page.getByRole('tab', { name: hasHistory ? 'Criar conta' : 'Entrar', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.fdqr-access')).toBeVisible();
+  });
+}
+
+test('desktop unlocks the interface after successful login', async ({ page }) => {
+  let authenticated = false;
+  await page.route('**/api/**', (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/api/account/login') authenticated = true;
+    return route.fulfill({
+      json: {
+        session: { authenticated, email: authenticated ? 'u***@e***.com' : null },
+        entitlement: { allowed: authenticated, kind: authenticated ? 'license' : 'none' },
+        supabase_configured: true,
+        has_logged_in_before: true,
+      },
+    });
+  });
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><body><main id="root">Conteúdo</main></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+  await installDesktopOverlay(page);
+  await page.locator('#fdqr-account-email').fill('user@example.com');
+  await page.locator('#fdqr-account-password').fill('abc12345');
+  await page.getByRole('button', { name: 'Entrar no FaderDeck' }).click();
+  await expect(page.locator('#root')).toBeVisible();
+  await expect(page.locator('.fdqr-access')).toHaveCount(0);
+});
+
+test('a pending pairing request cannot reopen the interface after logout', async ({ page }) => {
+  let releaseStatus;
+  const gate = new Promise((resolve) => {
+    releaseStatus = resolve;
+  });
+  let statusCalls = 0;
+  await page.route('**/api/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === '/api/account/logout') {
+      return route.fulfill({
+        json: { session: { authenticated: false }, entitlement: { allowed: false } },
+      });
+    }
+    if (pathname === '/api/account/status' && ++statusCalls > 1) await gate;
+    return route.fulfill({
+      json: {
+        session: { authenticated: true },
+        entitlement: { allowed: true, kind: 'license' },
+      },
+    });
+  });
+  await page.goto('/');
+  await page.setContent('<!doctype html><html><body><main id="root">Conteúdo</main></body></html>');
+  await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+  await installDesktopOverlay(page);
+  await expect(page.getByRole('button', { name: 'Sair', exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.testPendingPairing = window.__fdShowQr();
+  });
+  await expect.poll(() => statusCalls).toBe(2);
+  await page.getByRole('button', { name: 'Sair', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Entrar no FaderDeck' })).toBeEnabled();
+  releaseStatus();
+  await page.evaluate(() => window.testPendingPairing);
+  await expect(page.locator('#root')).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toHaveCount(0);
+  await expect(page.locator('.fdqr-access')).toBeVisible();
+});
+
+for (const entry of ['indicator', 'account modal']) {
+  test(`desktop logout from ${entry} locks the UI immediately and permits retry`, async ({
+    page,
+  }) => {
+    let releaseLogout;
+    const gate = new Promise((resolve) => {
+      releaseLogout = resolve;
+    });
+    let logoutAttempts = 0;
+    await page.route('**/api/**', async (route) => {
+      if (new URL(route.request().url()).pathname === '/api/account/logout') {
+        logoutAttempts += 1;
+        if (logoutAttempts === 1) {
+          await gate;
+          return route.fulfill({ status: 500, json: { error: 'Erro ao sair.' } });
+        }
+        return route.fulfill({
+          json: {
+            session: { authenticated: false },
+            has_logged_in_before: true,
+            entitlement: { allowed: false },
+            supabase_configured: true,
+          },
+        });
+      }
+      return route.fulfill({
+        json: {
+          session: { authenticated: true, email: 'u***@e***.com' },
+          entitlement: { allowed: true, kind: 'license' },
+          supabase_configured: true,
+        },
+      });
+    });
+    await page.goto('/');
+    await page.setContent(
+      '<!doctype html><html><body><main id="root">Conteúdo<div class="modal-backdrop"></div></main></body></html>',
+    );
+    await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
+    await installDesktopOverlay(page);
+    await page.locator('.modal-backdrop').evaluate((backdrop) => {
+      backdrop.addEventListener('mousedown', () => backdrop.remove());
+    });
+    if (entry === 'account modal') {
+      await page.getByRole('button', { name: 'Conta', exact: true }).click();
+      await page.getByRole('button', { name: 'Trocar de conta' }).click();
+    } else {
+      await page.getByRole('button', { name: 'Sair', exact: true }).click();
+    }
+    await expect(page.locator('#root')).toBeHidden();
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Entrar no FaderDeck' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.fdqr-access')).toBeVisible();
+    releaseLogout();
+    await expect(page.getByText('Não foi possível encerrar a sessão: Erro ao sair.')).toBeVisible();
+    await page.evaluate(() => window.__fdGetAccountStatus(true));
+    await expect(page.locator('#root')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Entrar no FaderDeck' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Tentar sair novamente' }).click();
+    await expect(page.getByRole('button', { name: 'Entrar no FaderDeck' })).toBeEnabled();
+    await expect(page.getByRole('tab', { name: 'Entrar', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('#root')).toBeHidden();
+  });
+}
 
 for (const view of ['desktop', 'administration']) {
   for (const outcome of ['new account', 'duplicate', 'email failure']) {
@@ -63,13 +232,8 @@ for (const view of ['desktop', 'administration']) {
           : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
       );
       await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-      await page.addScriptTag({
-        path: path.join(
-          root,
-          view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js',
-        ),
-      });
-      if (view === 'desktop') await page.locator('#fd-account-status button').click();
+      if (view === 'desktop') await installDesktopOverlay(page);
+      else await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
       await page
         .getByRole(view === 'desktop' ? 'tab' : 'button', { name: 'Criar conta', exact: true })
         .click();
@@ -191,10 +355,9 @@ for (const view of ['desktop', 'administration']) {
         : require('node:fs').readFileSync(path.join(root, 'client/admin/index.html'), 'utf8'),
     );
     await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-    await page.addScriptTag({
-      path: path.join(root, view === 'desktop' ? 'assets/qr-overlay.js' : 'client/admin/bridge.js'),
-    });
-    if (view === 'desktop') await page.locator('#fd-account-status button').click();
+    if (view === 'desktop') await installDesktopOverlay(page);
+    else await page.addScriptTag({ path: path.join(root, 'client/admin/bridge.js') });
+    if (view === 'desktop') await page.getByRole('tab', { name: 'Entrar', exact: true }).click();
     const email = page.locator(view === 'desktop' ? '#fdqr-account-email' : '#account-login-email');
     const password = page.locator(
       view === 'desktop' ? '#fdqr-account-password' : '#account-login-password',
@@ -258,7 +421,7 @@ test('desktop Solo transfer requires confirmation and activates the new computer
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText('Computador anterior')).toBeVisible();
   await expect(
@@ -304,7 +467,7 @@ test('desktop Solo cooldown hides transfer and shows the next date', async ({ pa
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+  await installDesktopOverlay(page);
   await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
   await expect(page.getByText(/Transferência de dispositivo já utilizada/)).toContainText('2027');
   await expect(page.getByRole('button', { name: /Trocar computador principal/ })).toHaveCount(0);
@@ -397,7 +560,7 @@ for (const view of ['desktop', 'administration']) {
     if (view === 'desktop') {
       await page.setContent('<!doctype html><html><head></head><body></body></html>');
       await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-      await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
+      await installDesktopOverlay(page);
       await page.locator('#fd-account-status').getByRole('button', { name: 'Conta' }).click();
     } else {
       await page.setContent(
@@ -435,8 +598,8 @@ test('desktop overlay completes recovery and supports retry and changing email',
   await page.goto('/');
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: 'window.faderDeckApiFetch = window.fetch.bind(window)' });
-  await page.addScriptTag({ path: path.join(root, 'assets/qr-overlay.js') });
-  await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
+  await installDesktopOverlay(page);
+  await page.getByRole('tab', { name: 'Entrar', exact: true }).click();
 
   await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
   await page.getByLabel('E-MAIL').fill('first@example.com');

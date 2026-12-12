@@ -2,9 +2,10 @@
 
 const os = require('node:os');
 
-function connectionType(name, octets) {
+function connectionType(name, octets, platform) {
+  if ((platform === 'darwin' && name === 'en0') || /wi-?fi|wlan|wireless/i.test(name)) return 'lan';
   if (
-    /usb|rndis|iphone|ipad|android|apple mobile/i.test(name) ||
+    /usb|rndis|remote[\s_-]+ndis|\bncm\b|iphone|ipad|android|apple mobile/i.test(name) ||
     (octets[0] === 192 && octets[1] === 168 && octets[2] === 42) ||
     (octets[0] === 172 && octets[1] === 20 && octets[2] === 10)
   )
@@ -12,7 +13,7 @@ function connectionType(name, octets) {
   return 'lan';
 }
 
-function networkAddresses(interfaces = os.networkInterfaces()) {
+function networkAddresses(interfaces = os.networkInterfaces(), platform = process.platform) {
   const candidates = [];
   for (const [name, entries] of Object.entries(interfaces)) {
     if (
@@ -39,7 +40,7 @@ function networkAddresses(interfaces = os.networkInterfaces()) {
       candidates.push({
         address: entry.address,
         interface: name,
-        type: connectionType(name, octets),
+        type: connectionType(name, octets, platform),
         score,
       });
     }
