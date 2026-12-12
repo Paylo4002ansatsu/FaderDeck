@@ -141,9 +141,13 @@ function reportPanelError(error) {
 
 function openPanel() {
   if (panelWindow && !panelWindow.isDestroyed()) {
-    panelWindow.show();
-    panelWindow.focus();
-    return panelLoaded;
+    const existingWindow = panelWindow;
+    return panelLoaded.then(() => {
+      if (!existingWindow.isDestroyed()) {
+        existingWindow.show();
+        existingWindow.focus();
+      }
+    });
   }
   const window = new BrowserWindow({
     width: 1180,
@@ -209,6 +213,7 @@ function openPanel() {
           );
         } catch (error) {
           console.error('Não foi possível iniciar o painel de conta:', error);
+          throw error;
         }
       }
       if (!window.isDestroyed()) {

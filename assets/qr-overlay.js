@@ -20,13 +20,32 @@
   let accountStatusGeneration = 0;
   let midiPollTimer = null;
   let pairingPollTimer = null;
+  let authRequired = true;
+  let logoutPending = false;
+  let logoutBlocked = false;
   const PAIRING_MODE_KEY = 'faderdeck.pairing-mode';
 
   function publishAccountStatus(status) {
+    authRequired = status?.session?.authenticated !== true;
+    document.body.classList.toggle('fdqr-auth-required', authRequired);
     renderAccountIndicator(status);
     if (status?.app_outdated === true) {
       close();
       window.dispatchEvent(new CustomEvent('faderdeck:account-status', { detail: status }));
+      if (
+        authRequired &&
+        !logoutPending &&
+        (!modal?.querySelector('.fdqr-access') || modal.dataset.authenticated === 'true')
+      ) {
+        showAccess(
+          status,
+          status
+            ? ''
+            : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
+          { mode: status && !status.has_logged_in_before ? 'signup' : 'login' },
+        );
+        return;
+      }
       return;
     }
     window.dispatchEvent(new CustomEvent('faderdeck:account-status', { detail: status }));
@@ -50,7 +69,7 @@
   function onKey(event) {
     if (event.key === 'Escape') {
       event.stopPropagation();
-      close();
+      if (!authRequired) close();
     }
   }
 
@@ -128,24 +147,7 @@
       const logout = document.createElement('button');
       logout.type = 'button';
       logout.textContent = 'Sair';
-      logout.addEventListener('click', async () => {
-        logout.disabled = true;
-        try {
-          const nextStatus = await requestJson('/api/account/logout', { method: 'POST' });
-          setAccountStatus(nextStatus);
-          if (modal) close();
-        } catch {
-          logout.disabled = false;
-          let error = indicator.querySelector('.fd-account-error');
-          if (!error) {
-            error = document.createElement('span');
-            error.className = 'fd-account-error';
-            error.setAttribute('role', 'status');
-            indicator.insertBefore(error, logout);
-          }
-          error.textContent = 'Não foi possível encerrar a sessão.';
-        }
-      });
+      logout.addEventListener('click', logoutAccount);
       indicator.appendChild(logout);
       const manage = document.createElement('button');
       manage.type = 'button';
@@ -168,12 +170,49 @@
     }
   }
 
-  function showAccess(status, errorMessage = '') {
+  async function logoutAccount() {
+    if (logoutPending) return;
+    logoutPending = true;
+    logoutBlocked = true;
+    if (guideDialog?.open) guideDialog.close();
+    for (const backdrop of document.querySelectorAll('#root .modal-backdrop')) {
+      backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    }
+    const signedOut = { session: { authenticated: false }, entitlement: { allowed: false } };
+    setAccountStatus(signedOut);
+    showAccess(signedOut, 'Encerrando sessão…', { pending: true });
+    try {
+      const nextStatus = await requestJson('/api/account/logout', { method: 'POST' });
+      if (nextStatus?.session?.authenticated !== false)
+        throw new Error('Não foi possível confirmar o encerramento da sessão.');
+      setAccountStatus(nextStatus);
+      logoutBlocked = false;
+      showAccess(nextStatus);
+    } catch (error) {
+      showAccess(signedOut, `Não foi possível encerrar a sessão: ${error.message}`, {
+        pending: true,
+        retryLogout: true,
+      });
+    } finally {
+      logoutPending = false;
+    }
+  }
+
+  function showAccess(
+    status,
+    errorMessage = '',
+    { mode = 'login', pending = false, retryLogout = false } = {},
+  ) {
     if (modal) close();
+    authRequired = status?.session?.authenticated !== true;
+    document.body.classList.toggle('fdqr-auth-required', authRequired);
     modal = cloneTemplate('fdqr-access-template');
     modal.dataset.accessAllowed = String(status?.entitlement?.allowed === true);
+    modal.dataset.authenticated = String(status?.session?.authenticated === true);
     const card = modal.querySelector('.fdqr-access');
-    card.querySelector('.fdqr-x').addEventListener('click', close);
+    const closeButton = card.querySelector('.fdqr-x');
+    closeButton.hidden = authRequired;
+    closeButton.addEventListener('click', close);
     const accountPanel = card.querySelector('.fdqr-account-panel');
     const title = card.querySelector('#fdqr-access-title');
     const accountMessage = card.querySelector('.fdqr-account-heading .fdqr-sub');
@@ -192,7 +231,10 @@
       : '';
     accountMessage.textContent = authenticated ? `Conta: ${status.session.email || ''}` : '';
     const message = card.querySelector('.fdqr-access-message');
-    message.classList.toggle('fdqr-access-error', Boolean(errorMessage));
+    message.classList.toggle(
+      'fdqr-access-error',
+      Boolean(errorMessage) && (!pending || retryLogout),
+    );
     message.textContent =
       errorMessage ||
       status?.entitlement?.message ||
@@ -290,7 +332,7 @@
     }
 
     if (!status?.session?.authenticated) {
-      let authMode = 'login';
+      let authMode = mode;
       let resetStep = 1;
       let resetEmail = '';
       let confirmationEmail = '';
@@ -1027,21 +1069,7 @@
       switchAccount.className = 'fdqr-reset-link';
       switchAccount.type = 'button';
       switchAccount.textContent = 'Trocar de conta';
-      switchAccount.addEventListener('click', async () => {
-        switchAccount.disabled = true;
-        message.textContent = 'Encerrando sessão…';
-        message.hidden = false;
-        try {
-          const nextStatus = await requestJson('/api/account/logout', { method: 'POST' });
-          setAccountStatus(nextStatus);
-          showAccess(nextStatus);
-        } catch (error) {
-          message.textContent = error.message;
-          message.classList.add('fdqr-access-error');
-          message.classList.remove('fdqr-access-success');
-          switchAccount.disabled = false;
-        }
-      });
+      switchAccount.addEventListener('click', logoutAccount);
       accountPanel.appendChild(switchAccount);
     }
 
@@ -1057,6 +1085,17 @@
       accountPanel.appendChild(continueButton);
     }
 
+    if (pending) {
+      for (const control of accountPanel.querySelectorAll('input, button')) control.disabled = true;
+      if (retryLogout) {
+        const retry = document.createElement('button');
+        retry.className = 'fdqr-act';
+        retry.type = 'button';
+        retry.textContent = 'Tentar sair novamente';
+        retry.addEventListener('click', logoutAccount);
+        accountPanel.appendChild(retry);
+      }
+    }
     document.body.appendChild(modal);
     document.addEventListener('keydown', onKey, true);
     if (!status?.session?.authenticated) card.querySelector('input')?.focus();
@@ -1064,6 +1103,7 @@
   }
 
   function getAccountStatus(refresh = false) {
+    if (logoutBlocked) return accountStatusPromise;
     if (accountStatusPending || (!refresh && accountStatusPromise)) {
       return accountStatusPromise;
     }
@@ -1096,12 +1136,17 @@
   }
 
   async function open() {
+    if (authRequired) {
+      const status = await getAccountStatus();
+      if (!status?.session?.authenticated || logoutPending) return;
+    }
     if (opening) return;
     if (modal?.querySelector('.fdqr-access')) close();
     else if (modal) return;
     opening = true;
     try {
       const account = await getAccountStatus(true);
+      if (authRequired || logoutBlocked || account?.app_outdated) return;
       renderAccountIndicator(account);
 
       modal = cloneTemplate('fdqr-pairing-template');
@@ -1126,6 +1171,7 @@
       let pairingMode = localStorage.getItem(PAIRING_MODE_KEY) === 'usb' ? 'usb' : 'wifi';
       let pairingGeneration = 0;
       const networkSelect = modal.querySelector('[data-network]');
+      const networkChoice = modal.querySelector('[data-network-choice]');
       const networkStatus = modal.querySelector('[data-network-status]');
       const networkModeInputs = [...modal.querySelectorAll('input[name="fdqr-pairing-mode"]')];
       for (const input of networkModeInputs) {
@@ -1136,6 +1182,8 @@
           selectedAddress = '';
           localStorage.setItem(PAIRING_MODE_KEY, pairingMode);
           pairing = null;
+          networkChoice.hidden = true;
+          networkStatus.textContent = 'Procurando conexão…';
           qrModal.querySelector('.fdqr-qr').textContent = 'Procurando conexão…';
           qrModal.querySelector('.fdqr-url').textContent = '';
           qrModal.querySelector('.fdqr-url').hidden = true;
@@ -1174,6 +1222,7 @@
             if (selectedAddress) query.set('address', selectedAddress);
             result = await requestJson(`/api/pairing?${query.toString()}`);
           } catch (error) {
+            if (modal !== qrModal || generation !== pairingGeneration) return;
             if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
             selectedAddress = '';
             result = await requestJson(`/api/pairing?mode=${pairingMode}`);
@@ -1196,13 +1245,14 @@
             for (const item of addresses) {
               const option = document.createElement('option');
               option.value = item.address;
-              option.textContent = `${item.address} (${item.interface})`;
+              option.textContent = `${item.type === 'usb' ? 'Cabo USB' : 'Wi-Fi'} — ${item.address}`;
               networkSelect.appendChild(option);
             }
             networkSelect.dataset.options = nextOptions;
           }
           networkSelect.disabled = addresses.length === 0;
           networkSelect.value = selectedAddress;
+          networkChoice.hidden = pairingMode === 'usb' && addresses.length <= 1;
           const noNetwork = pairing.ip === '127.0.0.1';
           const qr = modal.querySelector('.fdqr-qr');
           qr.replaceChildren();
@@ -1220,8 +1270,8 @@
               ? 'Aguardando conexão USB.'
               : 'Sem conexão Wi-Fi ou rede local.'
             : pairingMode === 'usb'
-              ? 'Conexão USB provável detectada; confirme no celular.'
-              : 'Rede local conectada.';
+              ? `Cabo USB — ${pairing.ip} (confirme no celular).`
+              : `Wi-Fi — ${pairing.ip}`;
           const selected = addresses.find((item) => item.address === selectedAddress);
           modal.querySelector('[data-network-address]').textContent = selected
             ? `${selected.address} (${selected.interface})`
@@ -1239,6 +1289,7 @@
           qrModal.querySelector('.fdqr-url').textContent = '';
           qrModal.querySelector('.fdqr-url').hidden = true;
           qrModal.querySelector('[data-copy]').hidden = true;
+          networkChoice.hidden = true;
           networkStatus.textContent = `Não foi possível atualizar as interfaces: ${error.message}`;
           console.warn('Não foi possível carregar o pareamento:', error);
         } finally {
@@ -1419,6 +1470,7 @@
 
   let guideDialog = null;
   function openGuide() {
+    if (authRequired) return;
     if (!guideDialog) {
       guideDialog = document.createElement('dialog');
       guideDialog.className = 'fd-guide-dialog';
@@ -1515,5 +1567,15 @@
   );
   window.__fdGetAccountStatus = getAccountStatus;
   window.__fdAccountOverlayBusy = () => opening || !!modal;
-  getAccountStatus();
+  showAccess(null, 'Verificando sua conta…', { pending: true });
+  getAccountStatus().then((status) => {
+    if (status?.app_outdated === true) return;
+    if (status?.session?.authenticated) close();
+    else
+      showAccess(
+        status,
+        status ? '' : 'Não foi possível consultar a conta. Verifique a conexão e tente novamente.',
+        { mode: status && !status.has_logged_in_before ? 'signup' : 'login' },
+      );
+  });
 })();

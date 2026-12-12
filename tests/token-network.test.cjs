@@ -124,3 +124,37 @@ test('classifies likely USB tethering without treating generic en interfaces as 
     '192.168.42.5': 'usb',
   });
 });
+
+test('distinguishes macOS Wi-Fi from USB on the same tethering subnet', () => {
+  const entries = networkAddresses(
+    {
+      en0: [ipv4('172.20.10.2')],
+      en5: [ipv4('172.20.10.3')],
+      en6: [ipv4('172.20.10.4')],
+    },
+    'darwin',
+  );
+  assert.deepEqual(Object.fromEntries(entries.map(({ address, type }) => [address, type])), {
+    '172.20.10.2': 'lan',
+    '172.20.10.3': 'usb',
+    '172.20.10.4': 'usb',
+  });
+});
+
+test('recognizes NCM adapters without mistaking Wi-Fi hotspot subnets for USB', () => {
+  const entries = networkAddresses(
+    {
+      wlan0: [ipv4('192.168.42.7')],
+      'Ethernet NCM': [ipv4('192.168.50.3')],
+      'Remote NDIS Compatible Device': [ipv4('192.168.51.3')],
+      'Wi-Fi': [ipv4('172.20.10.2')],
+    },
+    'win32',
+  );
+  assert.deepEqual(Object.fromEntries(entries.map(({ address, type }) => [address, type])), {
+    '192.168.42.7': 'lan',
+    '192.168.50.3': 'usb',
+    '192.168.51.3': 'usb',
+    '172.20.10.2': 'lan',
+  });
+});

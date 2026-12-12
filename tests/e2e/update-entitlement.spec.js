@@ -380,7 +380,6 @@ test('does not open the update when the account cannot be checked', async ({ pag
   );
   try {
     await injectDesktopScripts(page, fixture);
-    await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
     await expect(
       page.getByText('Não foi possível consultar a conta.', { exact: false }),
     ).toBeVisible();

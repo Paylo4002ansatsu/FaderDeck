@@ -263,6 +263,7 @@ function createHttpHandler({
   persistLayout,
   broadcast,
   entitlementService,
+  accountHistory,
   activateOperationalBridge,
   supabaseClient = defaultSupabaseClient,
   updateChecker = { checkForUpdate: async () => null },
@@ -293,6 +294,7 @@ function createHttpHandler({
       }
     }
 
+    if (session) await accountHistory?.record();
     if (!session && !offlineEntitlement) await activeEntitlementService.clearCache?.();
     const entitlement = offlineEntitlement
       ? safeEntitlement(offlineEntitlement)
@@ -328,6 +330,7 @@ function createHttpHandler({
         authenticated: Boolean(session),
         email: session ? maskEmail(session.user?.email) : null,
       },
+      has_logged_in_before: (await accountHistory?.hasLoggedInBefore()) ?? false,
       entitlement,
       app_outdated:
         entitlement.code === 'APP_OUTDATED' ||
@@ -716,6 +719,7 @@ function createHttpHandler({
                           : 'Não foi possível conectar ao serviço de autenticação. Tente novamente.',
               });
             }
+            await accountHistory?.record();
             let status;
             try {
               status = await activateTrialIfAvailable();
@@ -782,6 +786,7 @@ function createHttpHandler({
             return sendJson(response, result.status, { code: result.code, error: result.error });
           }
 
+          await accountHistory?.record();
           if (signup?.session) {
             try {
               await activeEntitlementService.startTrial();
@@ -803,6 +808,7 @@ function createHttpHandler({
                 entitlement: safeEntitlement(null),
                 supabase_configured: true,
                 trial_available: false,
+                has_logged_in_before: true,
               };
           return sendJson(response, 200, {
             ...status,
@@ -935,11 +941,13 @@ function createHttpHandler({
           return sendJson(response, 200, await getAccountStatus());
         }
 
-        try {
-          if (supabaseConfigured) await supabaseClient.signOut();
-        } finally {
-          await activeEntitlementService.clearCache?.();
-        }
+        const [signOutResult, clearResult] = await Promise.allSettled([
+          Promise.resolve().then(() => (supabaseConfigured ? supabaseClient.signOut() : undefined)),
+          Promise.resolve().then(() => activeEntitlementService.clearCache?.()),
+        ]);
+        await activeEntitlementService.clearCache?.();
+        if (signOutResult.status === 'rejected') throw signOutResult.reason;
+        if (clearResult.status === 'rejected') throw clearResult.reason;
         return sendJson(response, 200, await getAccountStatus());
       }
       if (request.method === 'POST' && pathname === '/api/token/regenerate') {
@@ -1097,6 +1105,8 @@ function createHttpHandler({
         if (!path.extname(relative)) filePath = path.join(clientDir, 'index.html');
         else return sendJson(response, 404, { error: 'Arquivo não encontrado.' });
       }
+      if (pathname === '/guia-midi-windows.html')
+        response.setHeader('X-Frame-Options', 'SAMEORIGIN');
       response.writeHead(200, {
         'Content-Type': contentType(filePath),
         'Cache-Control': 'no-store, no-cache, must-revalidate, private',

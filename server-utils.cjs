@@ -46,4 +46,28 @@ function createAtomicFileWriter(filePath) {
   });
 }
 
-module.exports = { parseRequestTarget, createSerialQueue, createAtomicFileWriter };
+function createAccountHistory(filePath) {
+  const write = createAtomicFileWriter(filePath);
+  return {
+    async hasLoggedInBefore() {
+      try {
+        const value = await fs.promises.readFile(filePath, 'utf8');
+        if (value !== '1') throw new Error('Histórico de autenticação inválido.');
+        return true;
+      } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }
+    },
+    async record() {
+      if (!(await this.hasLoggedInBefore())) await write('1');
+    },
+  };
+}
+
+module.exports = {
+  parseRequestTarget,
+  createSerialQueue,
+  createAtomicFileWriter,
+  createAccountHistory,
+};

@@ -16,7 +16,11 @@ const supabaseClient = require('./bridge/supabase-client.cjs');
 const { createUpdateChecker } = require('./bridge/update-checker.cjs');
 const { updatesFromMidi } = require('./bridge/control-state.cjs');
 const { createAttemptLimiter, createLoginAttemptLimiter } = require('./bridge/rate-limiter.cjs');
-const { createAtomicFileWriter, createSerialQueue } = require('./server-utils.cjs');
+const {
+  createAtomicFileWriter,
+  createSerialQueue,
+  createAccountHistory,
+} = require('./server-utils.cjs');
 
 const configuredPort = Number(process.env.FADER_BRIDGE_PORT);
 const BASE_PORT =
@@ -33,6 +37,7 @@ let LAN_PORT = BASE_LAN_PORT;
 const HOST = '127.0.0.1';
 const LAN_HOST = '0.0.0.0';
 const DATA_DIR = process.env.FADERDECK_DATA_DIR || __dirname;
+const accountHistory = createAccountHistory(path.join(DATA_DIR, '.faderdeck-account-history'));
 const CLIENT_DIR = path.join(__dirname, 'client');
 if (!fs.existsSync(path.join(CLIENT_DIR, 'index.html')))
   console.warn('Painel não encontrado: use o fader-bridge.zip gerado pelo build');
@@ -281,6 +286,7 @@ const httpHandler = createHttpHandler({
   persistLayout,
   broadcast,
   entitlementService,
+  accountHistory,
   activateOperationalBridge,
   supabaseClient,
   loginLimiter,

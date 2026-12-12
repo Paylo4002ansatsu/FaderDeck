@@ -61,6 +61,7 @@ async function loadPairing() {
     if (selectedAddress) query.set('address', selectedAddress);
     pairing = await requestJson(`/api/pairing?${query}`);
   } catch (error) {
+    if (generation !== pairingGeneration) return;
     if (error.code !== 'ADDRESS_UNAVAILABLE') throw error;
     selectedAddress = '';
     pairing = await requestJson(`/api/pairing?mode=${pairingMode}`);
@@ -92,20 +93,22 @@ async function loadPairing() {
     for (const item of modeAddresses) {
       const option = document.createElement('option');
       option.value = item.address;
-      option.textContent = `${item.address} (${item.interface})`;
+      option.textContent = `${item.type === 'usb' ? 'Cabo USB' : 'Wi-Fi'} — ${item.address}`;
       select.appendChild(option);
     }
     select.dataset.options = optionsKey;
   }
   select.disabled = modeAddresses.length === 0;
   select.value = selectedAddress;
+  select.hidden = pairingMode === 'usb' && modeAddresses.length <= 1;
+  document.querySelector('#pairing-network-label').hidden = select.hidden;
   document.querySelector('#network-status').textContent = noNetwork
     ? pairingMode === 'usb'
       ? 'Aguardando conexão USB.'
       : 'Sem conexão Wi-Fi ou rede local.'
     : pairingMode === 'usb'
-      ? 'Conexão USB provável detectada; confirme no celular.'
-      : 'Rede local conectada.';
+      ? `Cabo USB — ${pairing.ip} (confirme no celular).`
+      : `Wi-Fi — ${pairing.ip}`;
   document.querySelector('#other-ips').textContent =
     modeAddresses
       .filter((item) => item.address !== selectedAddress)
@@ -119,7 +122,14 @@ for (const input of document.querySelectorAll('input[name="pairing-mode"]')) {
     if (!input.checked) return;
     pairingMode = input.value;
     selectedAddress = '';
+    mobileUrl = '';
     localStorage.setItem(PAIRING_MODE_KEY, pairingMode);
+    document.querySelector('#pairing-qr').hidden = true;
+    document.querySelector('#mobile-url').textContent = '';
+    document.querySelector('#test-phone').disabled = true;
+    document.querySelector('#pairing-network').hidden = true;
+    document.querySelector('#pairing-network-label').hidden = true;
+    document.querySelector('#network-status').textContent = 'Procurando conexão…';
     void refreshNetworks();
   });
 }
@@ -134,6 +144,8 @@ async function refreshNetworks() {
     document.querySelector('#pairing-qr').hidden = true;
     document.querySelector('#mobile-url').textContent = '';
     document.querySelector('#test-phone').disabled = true;
+    document.querySelector('#pairing-network').hidden = true;
+    document.querySelector('#pairing-network-label').hidden = true;
     document.querySelector('#network-status').textContent =
       `Não foi possível atualizar as interfaces: ${error.message}`;
   }
@@ -890,6 +902,7 @@ document.querySelector('#account-logout').addEventListener('click', async () => 
   try {
     const status = await requestJson('/api/account/logout', { method: 'POST' });
     renderAccountStatus(status);
+    setAccountMode('login');
     accountMessageElement.textContent = 'Sessão encerrada.';
   } catch (error) {
     accountMessageElement.textContent = error.message;

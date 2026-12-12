@@ -1,6 +1,7 @@
 {
   "routes": [
     { "path": "/", "title": "FaderDeck — Controlador MIDI para Windows e macOS" },
-    { "path": "/guia-midi-windows.html", "title": "Configuração MIDI do FaderDeck no Windows" }
+    { "path": "/guia-midi-windows.html", "title": "Configuração MIDI do FaderDeck no Windows" },
+    { "path": "/guia/", "title": "Como conectar o celular ao FaderDeck" }
   ]
 }

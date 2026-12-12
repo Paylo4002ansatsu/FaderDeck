@@ -154,6 +154,12 @@
 .fdqr-connected-toast.fdqr-fading {
   opacity: 0;
 }
+body.fdqr-auth-required #root,
+body.fdqr-auth-required #fdqr-btn,
+body.fdqr-auth-required #fd-account-status {
+  visibility: hidden;
+}
+
 .fdqr-backdrop {
   position: fixed;
   inset: 0;

@@ -35,7 +35,7 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
   });
   await page.goto('/');
   await page.setContent(
-    '<!doctype html><html><head></head><body><button class="midi-status-pill">MIDI</button></body></html>',
+    '<!doctype html><html><head></head><body><div id="root"><button class="midi-status-pill">MIDI</button></div></body></html>',
   );
   await page.evaluate(
     ({ allowed, available, platform }) => {
@@ -69,7 +69,8 @@ async function setup(page, { allowed = true, available = false, platform = 'win3
     { allowed, available, platform },
   );
   await installDesktopOverlay(page);
-  await expect(page.locator('#fd-account-status')).toBeVisible();
+  if (allowed) await expect(page.locator('#fd-account-status')).toBeVisible();
+  else await expect(page.locator('.fdqr-access')).toBeVisible();
 }
 
 test('desktop quick guide opens the local DAW guide by keyboard and closes from the frame', async ({
@@ -191,7 +192,7 @@ test('pairing remembers USB mode and updates the local QR as tethering appears',
   await expect(page.locator('[data-network-status]')).toContainText('Aguardando');
   await expect(page.getByRole('button', { name: 'Copiar link' })).toBeHidden();
   usbConnected = true;
-  await expect(page.locator('[data-network-status]')).toContainText('Conexão USB provável', {
+  await expect(page.locator('[data-network-status]')).toContainText('Cabo USB — 192.168.42.2', {
     timeout: 10000,
   });
   await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
@@ -199,6 +200,7 @@ test('pairing remembers USB mode and updates the local QR as tethering appears',
   const select = page.locator('[data-network]');
   await page.locator('.fdqr-network-details summary').click();
   await expect(select).toHaveValue('192.168.42.2');
+  await expect(select).toBeHidden();
   usbConnected = false;
   await page.getByRole('button', { name: 'Procurar conexão' }).click();
   await expect(page.locator('[data-network-status]')).toContainText('Aguardando');
@@ -208,6 +210,46 @@ test('pairing remembers USB mode and updates the local QR as tethering appears',
   await page.locator('.midi-status-pill').click();
   await expect(page.locator('input[name="fdqr-pairing-mode"][value="usb"]')).toBeChecked();
   await expect(page.locator('.fdqr-url')).toContainText('192.168.42.2:8788');
+});
+
+test('pairing separates Wi-Fi and multiple USB interfaces with friendly labels', async ({
+  page,
+}) => {
+  await setup(page, { available: true, platform: 'darwin' });
+  const addresses = [
+    { address: '172.20.10.2', interface: 'en0', type: 'lan' },
+    { address: '172.20.10.3', interface: 'en5', type: 'usb' },
+    { address: '172.20.10.4', interface: 'en6', type: 'usb' },
+  ];
+  await page.route('**/api/pairing*', (route) => {
+    const url = new URL(route.request().url());
+    const ip =
+      url.searchParams.get('address') ||
+      (url.searchParams.get('mode') === 'usb' ? '172.20.10.3' : '172.20.10.2');
+    return route.fulfill({
+      json: {
+        ip,
+        url: `http://${ip}:8788/#bridgeToken=test`,
+        qr: 'data:image/png;base64,AA==',
+        addresses,
+      },
+    });
+  });
+  await page.locator('.midi-status-pill').click();
+  await page.locator('.fdqr-network-details summary').click();
+  const select = page.locator('[data-network]');
+  await expect(page.locator('[data-network-status]')).toHaveText('Wi-Fi — 172.20.10.2');
+  await expect(select.locator('option')).toHaveText(['Wi-Fi — 172.20.10.2']);
+  await page.locator('input[name="fdqr-pairing-mode"][value="usb"]').check();
+  await expect(page.locator('[data-network-status]')).toContainText('Cabo USB — 172.20.10.3');
+  await expect(select).toBeVisible();
+  await expect(select.locator('option')).toHaveText([
+    'Cabo USB — 172.20.10.3',
+    'Cabo USB — 172.20.10.4',
+  ]);
+  await select.selectOption('172.20.10.4');
+  await expect(page.locator('.fdqr-url')).toContainText('172.20.10.4:8788');
+  await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
 });
 
 test('unavailable Wi-Fi and MIDI selection failures are visible without a stale link', async ({
@@ -260,11 +302,13 @@ test('administration remembers Wi-Fi or USB mode and keeps interface details col
   page,
 }) => {
   await setup(page);
+  let extraUsb = false;
   await page.route('**/api/pairing*', async (route) => {
     const url = new URL(route.request().url());
     const addresses = [
       { address: '192.168.1.4', interface: 'Wi-Fi', type: 'lan' },
       { address: '192.168.42.2', interface: 'RNDIS', type: 'usb' },
+      ...(extraUsb ? [{ address: '172.20.10.3', interface: 'en5', type: 'usb' }] : []),
     ];
     const mode = url.searchParams.get('mode');
     const ip = url.searchParams.get('address') || (mode === 'usb' ? '192.168.42.2' : '192.168.1.4');
@@ -296,8 +340,19 @@ test('administration remembers Wi-Fi or USB mode and keeps interface details col
   await expect(page.locator('#mobile-url')).toContainText('192.168.42.2:8788');
   await page.locator('details.network-details summary').click();
   await expect(page.locator('#pairing-network')).toHaveValue('192.168.42.2');
+  await expect(page.locator('#pairing-network')).toBeHidden();
+  extraUsb = true;
+  await page.locator('#refresh-networks').click();
+  await expect(page.locator('#pairing-network')).toBeVisible();
+  await expect(page.locator('#pairing-network option')).toHaveText([
+    'Cabo USB — 192.168.42.2',
+    'Cabo USB — 172.20.10.3',
+  ]);
+  await page.locator('#pairing-network').selectOption('172.20.10.3');
+  await expect(page.locator('#mobile-url')).toContainText('172.20.10.3:8788');
   await page.locator('input[name="pairing-mode"][value="wifi"]').check();
   await expect(page.locator('#mobile-url')).toContainText('192.168.1.4:8788');
+  await expect(page.locator('#pairing-network option')).toHaveText(['Wi-Fi — 192.168.1.4']);
 });
 
 test('pairing QR and controls stack on narrow screens and stay in separate columns on wide screens', async ({
@@ -368,18 +423,16 @@ test('Windows allows manually selecting a physical output without a loopback por
   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
 });
 
-test('port setup remains available without login but pairing remains blocked', async ({ page }) => {
+test('port setup and pairing are hidden until the user signs in', async ({ page }) => {
   await setup(page, { allowed: false });
-  await page.locator('.midi-status-pill').click();
-  await expect(page.getByRole('dialog', { name: 'Conectar celular' })).toBeVisible();
-  await expect(page.locator('.fdqr-access')).toHaveCount(0);
-  await expect(page.getByText(/Para ativar o pareamento e o MIDI/)).toBeVisible();
-  await page.getByRole('button', { name: 'Fechar', exact: true }).last().click();
-  const calls = await page.evaluate(() => window.testMidi.calls);
-  await page.waitForTimeout(1700);
-  expect(await page.evaluate(() => window.testMidi.calls)).toBe(calls);
-  await page.locator('#fd-account-status').getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('#root')).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Criar conta' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.keyboard.press('Escape');
   await expect(page.locator('.fdqr-access')).toBeVisible();
+  expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
 });
 
 test('macOS opens the QR without showing the Windows assistant', async ({ page }) => {

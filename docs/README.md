@@ -14,8 +14,19 @@ A comunicação entre o navegador do telefone e o computador depende do sistema,
 das regras de rede e do firewall. Teste o QR e a resposta dos controles no
 aparelho real antes de usar em palco; não há garantia de latência. A tela local
 permite escolher Wi-Fi ou Cabo USB e lembra a última preferência neste
-computador. O pareamento nos dois modos usa o QR dinâmico da ponte local e seu
-token; o QR do site oficial não estabelece a conexão com a ponte.
+computador. No macOS, `en0` é tratado como rede local mesmo na faixa
+`172.20.10.x`, enquanto outras interfaces nessa faixa são candidatas a USB.
+O seletor USB aparece nos detalhes apenas quando há mais de uma candidata.
+O pareamento nos dois modos usa o QR dinâmico da ponte local e seu token; o QR
+do site oficial não estabelece a conexão com a ponte.
+
+O guia `/guia/` explica o pareamento de iPhone e Android. As imagens do modal
+em `public/images/guia/` usam endereços e códigos fictícios, não uma sessão
+real. Para substituir os espaços reservados, salve capturas reais em
+`public/images/guia/ios-acesso-pessoal.png` e
+`public/images/guia/android-ancoragem-usb.png`; recomenda-se 600 × 1200 px,
+mostrando respectivamente Acesso Pessoal e Ancoragem USB. Remova notificações,
+nomes de dispositivos e outros dados pessoais antes de publicar.
 
 O portal oferece checkout autenticado para os planos Solo (R$ 30,00) e Multi (R$ 50,00), além de consulta do status do pedido. Os novos links de pagamento são válidos por uma hora; após esse prazo, é necessário gerar outro link. A compra exige e-mail confirmado no Supabase Auth; o portal usa apenas a chave publishable. A licença só é ativada após consulta `payment_check` pelo servidor e execução da RPC transacional. O retorno do checkout fornece identificadores para reconciliação, mas nunca é usado como prova de pagamento. Se o webhook não chegar, o comprador deve usar **Continuar** na InfinitePay para retornar com os identificadores e depois verificar o pagamento no portal; somente o número do pedido não é suficiente para a consulta à InfinitePay.
 
@@ -32,6 +43,8 @@ Ao alterar os documentos sujeitos a aceite, atualize a versão `legalVersion` em
 - `platform-detection.js`: detecção de plataforma e arquitetura, preservada.
 - `images/`: capturas do painel desktop e do controlador no celular.
 - `guia-midi-windows.html` e `guia-midi-windows.css`: tutorial visual de Windows e folha de estilo.
+- `guia/`: guia de conexão de celular por USB e Wi-Fi, com abas para iPhone e Android.
+- `public/images/guia/`: exemplos do modal e espaços reservados para capturas dos celulares.
 - `public/favicon.ico`: ícone da marca em 32 × 32 pixels para as abas do navegador.
 - `public/faderdeck-icon.png`: ícone de marca usado como favicon e publicado em URL estável para compartilhamento.
 

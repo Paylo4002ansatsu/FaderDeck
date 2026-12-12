@@ -145,7 +145,7 @@ test('feature cards have matching dimensions and plan buttons stay aligned', asy
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/#recursos');
     await page.mouse.move(0, 0);
-    const cards = await page.locator('.feature-card').evaluateAll((elements) =>
+    const cards = await page.locator('#recursos .feature-card').evaluateAll((elements) =>
       elements.map((element) => {
         const { width, height, top } = element.getBoundingClientRect();
         return { width, height, top };
