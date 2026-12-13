@@ -471,7 +471,10 @@ test('server does not listen on import, retries an occupied port, and survives m
   assert.match(appIndex.body, /bridge-bootstrap\.js/);
   const bootstrap = await request(port, '/bridge-bootstrap.js');
   assert.equal(bootstrap.status, 200);
-  assert.match(bootstrap.body, /location\.hash/);
+  assert.match(appIndex.body, /pwa-bootstrap\.js/);
+  const pwaBootstrap = await request(port, '/pwa-bootstrap.js');
+  assert.equal(pwaBootstrap.status, 200);
+  assert.match(pwaBootstrap.body, /location\.hash/);
   const adminCss = await request(port, '/admin/bridge.css');
   assert.equal(adminCss.status, 200);
   assert.match(adminCss.headers['content-type'], /text\/css/);

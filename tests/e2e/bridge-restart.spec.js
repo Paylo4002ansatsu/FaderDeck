@@ -69,7 +69,7 @@ test('mobile reconnects after a full bridge restart without scanning again', asy
     await page.goto(first.url);
     await expect(page.locator('.fd-mobile-status')).toHaveText('Conectado');
     await stop(first.child);
-    await expect(page.locator('.fd-mobile-status')).toHaveText('Reconectando...');
+    await expect(page.locator('.fd-mobile-status')).toHaveText('Reconectando ao FaderDeck...');
     const second = await start(first.port);
     expect(second.port).toBe(first.port);
     expect(second.url).toBe(first.url);

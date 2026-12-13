@@ -3,5 +3,6 @@ release/
 dist/
 coverage/
 client/assets/
+client/pwa-crypto.js
 docs/index.html
 docs/styles.css

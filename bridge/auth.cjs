@@ -53,7 +53,7 @@ function hasLocalHostHeader(request, port) {
   }
 }
 
-function hasSameOriginHost(request) {
+function hasSameOriginHost(request, allowsOrigin = () => false) {
   const hostHeader = request.headers.host;
   if (typeof hostHeader !== 'string' || request.socket.encrypted) return false;
   try {
@@ -72,10 +72,9 @@ function hasSameOriginHost(request) {
     ) {
       return false;
     }
-    return (
-      request.headers.origin === undefined ||
-      new URL(request.headers.origin).origin === hostUrl.origin
-    );
+    if (request.headers.origin === undefined) return true;
+    const origin = new URL(request.headers.origin).origin;
+    return origin === hostUrl.origin || allowsOrigin(origin);
   } catch {
     return false;
   }

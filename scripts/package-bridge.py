@@ -20,6 +20,7 @@ REQUIRED_FILES = (
     ROOT / "bridge" / "websocket-gateway.cjs",
     ROOT / "bridge" / "http-router.cjs",
     ROOT / "bridge" / "token-store.cjs",
+    ROOT / "bridge" / "paired-devices.cjs",
     ROOT / "bridge" / "network-addresses.cjs",
     ROOT / "bridge" / "supabase-client.cjs",
     ROOT / "bridge" / "secure-storage.cjs",
@@ -32,6 +33,8 @@ REQUIRED_FILES = (
     ROOT / "fader-bridge" / "package-lock.json",
     ROOT / "README.md",
     CLIENT_DIR / "index.html",
+    CLIENT_DIR / "pwa-bootstrap.js",
+    CLIENT_DIR / "pwa-crypto.js",
     CLIENT_DIR / "guia-midi-windows.html",
     CLIENT_DIR / "guia-midi-windows.css",
     CLIENT_DIR / "guia-assets" / "loopmidi-window.png",
@@ -68,7 +71,7 @@ def build_archive() -> None:
             add_file(archive, ROOT / "server-utils.cjs", "server-utils.cjs")
             for module_name in (
                 "midi-manager.cjs", "auth.cjs", "rate-limiter.cjs", "websocket-handler.cjs", "layout-persistence.cjs",
-                "websocket-gateway.cjs", "http-router.cjs", "token-store.cjs", "network-addresses.cjs",
+                "websocket-gateway.cjs", "http-router.cjs", "token-store.cjs", "paired-devices.cjs", "network-addresses.cjs",
                 "supabase-client.cjs", "entitlement-service.cjs",
                 "secure-storage.cjs", "session-vault.cjs",
                 "machine-id.cjs", "update-checker.cjs",
@@ -99,7 +102,7 @@ def build_archive() -> None:
             names = set(archive.namelist())
             required_entries = {
                 "client/index.html", "client/admin/index.html", "client/admin/bridge.css", "client/admin/bridge.js",
-                "client/bridge-bootstrap.js",
+                "client/bridge-bootstrap.js", "client/pwa-bootstrap.js", "client/pwa-crypto.js",
                 "client/guia-midi-windows.html", "client/guia-midi-windows.css",
                 "client/guia-assets/loopmidi-window.png",
                 "client/guia-assets/guia-windows-loopmidi-porta.jpeg",
@@ -110,7 +113,7 @@ def build_archive() -> None:
                 "client/guia-assets/ableton-midi-ports.png", "client/guia-assets/fl-studio-midi-input.png",
                 "server.cjs", "server-utils.cjs", "bridge/midi-manager.cjs", "bridge/auth.cjs", "bridge/rate-limiter.cjs",
                 "bridge/websocket-handler.cjs", "bridge/layout-persistence.cjs", "bridge/websocket-gateway.cjs",
-                "bridge/http-router.cjs", "bridge/token-store.cjs", "bridge/network-addresses.cjs",
+                "bridge/http-router.cjs", "bridge/token-store.cjs", "bridge/paired-devices.cjs", "bridge/network-addresses.cjs",
                 "bridge/supabase-client.cjs", "bridge/entitlement-service.cjs", "bridge/machine-id.cjs",
                 "bridge/secure-storage.cjs", "bridge/session-vault.cjs",
                 "bridge/update-checker.cjs", "client/update-modal.js", "client/update-modal.css",

@@ -10,6 +10,8 @@ const { createHttpHandler } = require('../bridge/http-router.cjs');
 const { createLoginAttemptLimiter } = require('../bridge/rate-limiter.cjs');
 const { createAccountHistory } = require('../server-utils.cjs');
 const { networkAddresses } = require('../bridge/network-addresses.cjs');
+const { createPairedDevices } = require('../bridge/paired-devices.cjs');
+const crypto = require('node:crypto');
 
 async function createFixture({
   entitlementService,
@@ -18,6 +20,7 @@ async function createFixture({
   loginLimiter,
   activateOperationalBridge,
   accountHistory,
+  pairedDevices,
   networkAddresses = () => [],
 } = {}) {
   let port = 0;
@@ -29,6 +32,7 @@ async function createFixture({
       getPort: () => port,
       getLanPort: () => 0,
       getToken: () => 'bridge-token',
+      getPairedDevices: () => pairedDevices,
       getLayout: () => layout,
       setLayout: (next) => {
         layout = next;
@@ -70,6 +74,47 @@ async function createFixture({
     },
   };
 }
+
+test('device pairing requires the QR token, an approved origin and a single-use proof', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'faderdeck-paired-http-'));
+  const pairedDevices = createPairedDevices(path.join(directory, 'devices.json'));
+  const fixture = await createFixture({ pairedDevices });
+  t.after(async () => {
+    await new Promise((resolve) => fixture.server.close(resolve));
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+  const id = 'a4d24780-9c52-41f2-b20f-223456789abc';
+  const clientNonce = 'a'.repeat(32);
+  assert.equal(
+    (await request(fixture, '/api/device/pair', { deviceId: id, token: 'wrong' }, 'POST')).status,
+    401,
+  );
+  const paired = await request(
+    fixture,
+    '/api/device/pair',
+    { deviceId: id, token: 'bridge-token' },
+    'POST',
+  );
+  assert.equal(paired.status, 200);
+  const secret = paired.body.secret;
+  const challengePath = `/api/device/challenge?deviceId=${id}&clientNonce=${clientNonce}`;
+  assert.equal(
+    (await request(fixture, challengePath, undefined, 'GET', { Origin: 'http://192.168.1.9:8788' }))
+      .status,
+    403,
+  );
+  const challenge = await request(fixture, challengePath);
+  assert.equal(challenge.status, 200);
+  const key = crypto.createHash('sha256').update(secret).digest();
+  const sign = (message) => crypto.createHmac('sha256', key).update(message).digest('hex');
+  assert.equal(challenge.body.proof, sign(`bridge:${id}:${clientNonce}:${challenge.body.nonce}`));
+  const authPath = `/api/auth?deviceId=${id}&nonce=${challenge.body.nonce}&proof=${sign(`auth:${id}:${challenge.body.nonce}`)}`;
+  const authorized = await request(fixture, authPath, undefined, 'POST');
+  assert.equal(authorized.status, 200);
+  assert.match(authorized.body.wsNonce, /^[a-f0-9]{32}$/);
+  assert.equal(authorized.body.token, undefined);
+  assert.equal((await request(fixture, authPath, undefined, 'POST')).status, 401);
+});
 
 test('pairing selects only current local addresses and keeps token and origin checks', async (t) => {
   let addresses = [

@@ -1309,6 +1309,51 @@
       modal.querySelector('[data-refresh-network]').addEventListener('click', () => {
         void loadPairing();
       });
+      const devicesDetails = modal.querySelector('[data-devices]');
+      const devicesStatus = modal.querySelector('[data-devices-status]');
+      const devicesList = modal.querySelector('[data-devices-list]');
+      async function loadDevices() {
+        devicesStatus.textContent = 'Carregando dispositivos…';
+        try {
+          const result = await requestJson('/api/devices');
+          if (modal !== qrModal) return;
+          devicesList.replaceChildren();
+          devicesStatus.textContent = result.devices.length ? '' : 'Nenhum dispositivo pareado.';
+          for (const device of result.devices) {
+            const row = document.createElement('p');
+            const label = document.createElement('span');
+            label.textContent = `Dispositivo ${device.id.slice(0, 8)} `;
+            const revoke = document.createElement('button');
+            revoke.type = 'button';
+            revoke.className = 'fdqr-act sec';
+            revoke.textContent = 'Revogar';
+            revoke.setAttribute('aria-label', `Revogar dispositivo ${device.id.slice(0, 8)}`);
+            revoke.addEventListener('click', async () => {
+              if (!window.confirm('Revogar o acesso deste dispositivo?')) return;
+              revoke.disabled = true;
+              try {
+                await requestJson('/api/devices/revoke', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ deviceId: device.id }),
+                });
+                await loadDevices();
+              } catch (error) {
+                devicesStatus.textContent = `Não foi possível revogar o acesso: ${error.message}`;
+                revoke.disabled = false;
+              }
+            });
+            row.append(label, revoke);
+            devicesList.appendChild(row);
+          }
+        } catch (error) {
+          if (modal === qrModal)
+            devicesStatus.textContent = `Não foi possível carregar os dispositivos: ${error.message}`;
+        }
+      }
+      devicesDetails.addEventListener('toggle', () => {
+        if (devicesDetails.open) void loadDevices();
+      });
       if (canPair) void loadPairing();
 
       if (isWindows || (window.faderDeckMidi?.platform === 'darwin' && canPair)) {

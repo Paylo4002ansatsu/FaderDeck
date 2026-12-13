@@ -8,6 +8,7 @@ const { createLayoutPersistence } = require('./bridge/layout-persistence.cjs');
 const { createHttpHandler } = require('./bridge/http-router.cjs');
 const { createWebSocketGateway } = require('./bridge/websocket-gateway.cjs');
 const { createTokenStore } = require('./bridge/token-store.cjs');
+const { createPairedDevices } = require('./bridge/paired-devices.cjs');
 const { networkAddresses, networkAddress } = require('./bridge/network-addresses.cjs');
 const { createEntitlementService } = require('./bridge/entitlement-service.cjs');
 const { createSecureStorage } = require('./bridge/secure-storage.cjs');
@@ -44,6 +45,7 @@ if (!fs.existsSync(path.join(CLIENT_DIR, 'index.html')))
 let TOKEN_FILE = '';
 let TOKEN = '';
 let tokenStore = null;
+let pairedDevices = null;
 let layoutPersistence = null;
 let midi;
 let midiManager = null;
@@ -91,6 +93,7 @@ function initialize() {
   TOKEN_FILE = path.join(DATA_DIR, '.faderdeck-token');
   tokenStore = createTokenStore(TOKEN_FILE);
   TOKEN = tokenStore.loadOrCreate();
+  pairedDevices = createPairedDevices(path.join(DATA_DIR, '.faderdeck-paired-devices.json'));
   layoutPersistence = createLayoutPersistence({
     filePath: path.join(DATA_DIR, 'faderdeck-layout.json'),
     onError: (prefix, error) => console.error(prefix, error.message),
@@ -180,6 +183,7 @@ async function startOperationalBridge({ onlineOnly }) {
   connectionManager = createWebSocketGateway({
     servers: [server, lanServer],
     getToken: () => TOKEN,
+    getPairedDevices: () => pairedDevices,
     getLocalPort: () => PORT,
     layout: {
       get: () => layout,
@@ -250,6 +254,7 @@ function scheduleLayoutSave() {
 }
 
 function rotateToken() {
+  pairedDevices.clear();
   const nextToken = tokenStore.rotate();
   TOKEN = nextToken;
   connectionManager?.closeAll(4001, 'Código renovado');
@@ -269,6 +274,8 @@ const httpHandler = createHttpHandler({
   getPort: () => PORT,
   getLanPort: () => LAN_PORT,
   getToken: () => TOKEN,
+  getPairedDevices: () => pairedDevices,
+  onPairedDeviceRevoked: (id) => connectionManager?.closeDevice(id),
   getLayout: () => layout,
   setLayout: (nextLayout) => {
     layout = nextLayout;

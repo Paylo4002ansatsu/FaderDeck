@@ -446,7 +446,7 @@ test('o app carrega e armazena em cache os assets auxiliares do palco', () => {
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /stage-mode-enhancements\.css/);
   assert.match(html, /stage-mode-enhancements\.js/);
-  assert.match(serviceWorker, /faderdeck-shell-v17/);
+  assert.match(serviceWorker, /faderdeck-shell-v19/);
   assert.match(serviceWorker, /'\/mobile-surface\.js\?v=4'/);
   assert.match(serviceWorker, /'\/mobile-surface\.css\?v=4'/);
   assert.match(serviceWorker, /'\/stage-mode-enhancements\.css\?v=4'/);

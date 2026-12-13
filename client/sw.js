@@ -1,4 +1,4 @@
-const CACHE_NAME = 'faderdeck-shell-v17';
+const CACHE_NAME = 'faderdeck-shell-v19';
 const CORE_ASSETS = [
   '/',
   '/assets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff',
@@ -20,6 +20,9 @@ const CORE_ASSETS = [
   '/icons/faderdeck-512.png',
   '/icons/faderdeck.svg',
   '/grid-reorder.js',
+  '/bridge-bootstrap.js?v=3',
+  '/pwa-crypto.js',
+  '/pwa-bootstrap.js',
   '/api-auth.js',
   '/connection-indicator.js?v=2',
   '/connection-indicator.css',

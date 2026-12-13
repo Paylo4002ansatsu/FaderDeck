@@ -64,7 +64,7 @@
           ? 'Sessão expirada — escaneie o novo QR Code no computador'
           : blockedFor > 0
             ? `Aguarde ${blockedFor} min para conectar`
-            : 'Reconectando...';
+            : 'Reconectando ao FaderDeck...';
       const inStage = Boolean(document.querySelector('.app-shell.stage-mode'));
       if (!stageIcon.firstChild) {
         const originalIcon = document.querySelector('.topbar .stage-toggle svg');

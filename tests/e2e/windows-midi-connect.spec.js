@@ -152,6 +152,24 @@ test('Windows MIDI indicator opens connection directly and selects an available 
   await expect(page.getByRole('button', { name: 'Aplicar', exact: true })).toHaveCount(0);
 });
 
+test('paired devices can be revoked from the connection dialog', async ({ page }) => {
+  await setup(page, { available: true });
+  let devices = [{ id: 'a4d24780-9c52-41f2-b20f-223456789abc' }];
+  await page.route('**/api/devices**', (route) => {
+    if (new URL(route.request().url()).pathname === '/api/devices/revoke') {
+      devices = devices.filter((device) => device.id !== route.request().postDataJSON().deviceId);
+      return route.fulfill({ json: { revoked: true } });
+    }
+    return route.fulfill({ json: { devices } });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.locator('.midi-status-pill').click();
+  await page.getByText('Dispositivos pareados', { exact: true }).click();
+  await expect(page.getByText('Dispositivo a4d24780')).toBeVisible();
+  await page.getByRole('button', { name: 'Revogar dispositivo a4d24780' }).click();
+  await expect(page.getByText('Nenhum dispositivo pareado.')).toBeVisible();
+});
+
 test('pairing remembers USB mode and updates the local QR as tethering appears', async ({
   page,
 }) => {

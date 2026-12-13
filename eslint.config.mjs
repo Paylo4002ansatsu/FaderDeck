@@ -24,7 +24,14 @@ const browserFiles = [
 
 export default [
   {
-    ignores: ['client/assets/**', 'coverage/**', 'dist/**', 'node_modules/**', 'release/**'],
+    ignores: [
+      'client/assets/**',
+      'client/pwa-crypto.js',
+      'coverage/**',
+      'dist/**',
+      'node_modules/**',
+      'release/**',
+    ],
   },
   js.configs.recommended,
   {
@@ -42,6 +49,10 @@ export default [
       sourceType: 'commonjs',
       globals: globals.node,
     },
+  },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { sourceType: 'module' },
   },
   {
     files: browserFiles,

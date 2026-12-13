@@ -54,6 +54,17 @@ com pads continuam compatíveis e preservam esses controles ao salvar ou exporta
 
 O código de pareamento permanece o mesmo ao reiniciar o aplicativo. Ao gerar um novo código na administração, os celulares anteriores precisam escanear o novo QR.
 
+Após o primeiro QR, o controlador guarda uma credencial por dispositivo e tenta os endereços
+locais conhecidos automaticamente. Em **Conectar celular → Dispositivos pareados**, é possível
+revogar um dispositivo; gerar um novo código revoga todos. O bridge é autenticado antes de cada
+tentativa em outro endereço, mas a conexão HTTP/WS continua sem criptografia.
+
+A reconexão automática só alcança endereços já conhecidos ou descobertos antes da troca de rede.
+Use **Parear** para informar outro IP do mesmo computador. Armazenamento e instalação são
+separados por origem e, no iOS, também podem ser separados entre Safari e Tela de Início. Em HTTP
+por IP local, navegadores podem não oferecer instalação ou cache offline: se a origem inicial não
+abrir, será necessário acessar o QR novamente. O endereço `localhost` no Android requer ADB reverse.
+
 ## Desenvolvimento
 
 Requer Node.js 22 ou superior:

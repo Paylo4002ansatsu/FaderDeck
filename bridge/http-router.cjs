@@ -252,6 +252,8 @@ function createHttpHandler({
   getPort,
   getLanPort,
   getToken,
+  getPairedDevices = () => null,
+  onPairedDeviceRevoked = () => {},
   getLayout,
   setLayout,
   setLayoutInitialized,
@@ -394,8 +396,20 @@ function createHttpHandler({
     }
 
     try {
-      if (pathname.startsWith('/api/') && !hasSameOriginHost(request)) {
+      const deviceId = requestUrl.searchParams.get('deviceId') || '';
+      const deviceStore = getPairedDevices();
+      const deviceRoute = deviceId && ['/api/device/challenge', '/api/auth'].includes(pathname);
+      if (
+        pathname.startsWith('/api/') &&
+        !hasSameOriginHost(request, (origin) =>
+          deviceRoute ? deviceStore?.allowsOrigin(deviceId, origin) : false,
+        )
+      ) {
         return sendJson(response, 403, { error: 'Origem ou endereço da ponte não autorizado.' });
+      }
+      if (deviceRoute && request.headers.origin) {
+        response.setHeader('Access-Control-Allow-Origin', request.headers.origin);
+        response.setHeader('Vary', 'Origin');
       }
       if (pathname === '/api/bridge-config.js') {
         if (request.method !== 'GET')
@@ -415,12 +429,52 @@ function createHttpHandler({
           pathname === '/api/status' ||
           pathname === '/api/pairing' ||
           pathname === '/api/token/regenerate' ||
+          pathname.startsWith('/api/devices') ||
           pathname.startsWith('/api/account/')) &&
         !isLoopbackRequest(request)
       ) {
         return sendJson(response, 403, {
           error: 'Abra a administração no próprio computador em http://127.0.0.1:8787/bridge.',
         });
+      }
+      if (pathname === '/api/device/pair') {
+        if (request.method !== 'POST')
+          return sendJson(response, 405, { error: 'Método não permitido.' });
+        const address = requestAddress(request);
+        const limit = pairingLimiter.check(address);
+        if (!limit.allowed) return sendRateLimit(response, limit);
+        const body = await readBody(request);
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          return sendJson(response, 400, { error: 'Dados de pareamento inválidos.' });
+        if (!safeEqual(typeof body.token === 'string' ? body.token : '', getToken())) {
+          const failure = pairingLimiter.fail(address);
+          if (!failure.allowed) return sendRateLimit(response, failure);
+          return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
+        }
+        if (
+          !deviceStore ||
+          typeof body.deviceId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            body.deviceId,
+          )
+        )
+          return sendJson(response, 400, { error: 'Identificador de dispositivo inválido.' });
+        const origin = request.headers.origin || `http://${request.headers.host}`;
+        const secret = deviceStore.register(body.deviceId, origin);
+        pairingLimiter.succeed(address);
+        return sendJson(response, 200, { secret });
+      }
+      if (pathname === '/api/device/challenge') {
+        if (request.method !== 'GET')
+          return sendJson(response, 405, { error: 'Método não permitido.' });
+        const origin = request.headers.origin || `http://${request.headers.host}`;
+        const challenge = deviceStore?.challenge(
+          deviceId,
+          origin,
+          requestUrl.searchParams.get('clientNonce') || '',
+        );
+        if (!challenge) return sendJson(response, 401, { error: 'Dispositivo não autorizado.' });
+        return sendJson(response, 200, challenge);
       }
       if (pathname === '/api/auth') {
         if (request.method === 'OPTIONS') {
@@ -434,11 +488,21 @@ function createHttpHandler({
           !request.socket.encrypted &&
           isLoopbackRequest(request) &&
           isSameOriginLocalAdminRequest(request, getPort());
-        if (!trustedLocalPanel) {
+        if (deviceId || !trustedLocalPanel) {
           const address = requestAddress(request);
           const limit = pairingLimiter.check(address);
           if (!limit.allowed) return sendRateLimit(response, limit);
-          if (!safeEqual(requestUrl.searchParams.get('token') || '', getToken())) {
+          const origin = request.headers.origin || `http://${request.headers.host}`;
+          const allowed = deviceId
+            ? deviceStore?.verify(
+                deviceId,
+                origin,
+                requestUrl.searchParams.get('nonce') || '',
+                requestUrl.searchParams.get('proof') || '',
+                'auth',
+              )
+            : safeEqual(requestUrl.searchParams.get('token') || '', getToken());
+          if (!allowed) {
             const failure = pairingLimiter.fail(address);
             if (!failure.allowed) return sendRateLimit(response, failure);
             return sendJson(response, 401, { error: 'Código de pareamento inválido.' });
@@ -447,7 +511,23 @@ function createHttpHandler({
         }
         return sendJson(response, 200, {
           authorized: true,
-          ...(trustedLocalPanel && request.method === 'POST' ? { token: getToken() } : {}),
+          ...(trustedLocalPanel && !deviceId && request.method === 'POST'
+            ? { token: getToken() }
+            : {}),
+          ...(deviceId
+            ? {
+                wsNonce: deviceStore.issue(
+                  deviceId,
+                  request.headers.origin || `http://${request.headers.host}`,
+                  'ws',
+                ),
+                endpoints: networkAddresses().map((entry) => ({
+                  address: entry.address,
+                  type: entry.type,
+                  port: getLanPort(),
+                })),
+              }
+            : {}),
         });
       }
       if (
@@ -456,6 +536,7 @@ function createHttpHandler({
           pathname === '/api/status' ||
           pathname === '/api/pairing' ||
           pathname === '/api/token/regenerate' ||
+          pathname.startsWith('/api/devices') ||
           pathname === '/api/app/update-status') &&
         !safeEqual(String(request.headers['x-faderdeck-token'] || ''), getToken())
       ) {
@@ -949,6 +1030,21 @@ function createHttpHandler({
         if (signOutResult.status === 'rejected') throw signOutResult.reason;
         if (clearResult.status === 'rejected') throw clearResult.reason;
         return sendJson(response, 200, await getAccountStatus());
+      }
+      if (pathname === '/api/devices' || pathname === '/api/devices/revoke') {
+        if (!isSameOriginLocalAdminRequest(request, getPort()))
+          return sendJson(response, 403, { error: 'Gerencie os dispositivos no computador.' });
+        if (!deviceStore) return sendJson(response, 503, { error: 'Pareamento indisponível.' });
+        if (pathname === '/api/devices' && request.method === 'GET')
+          return sendJson(response, 200, { devices: deviceStore.list() });
+        if (pathname === '/api/devices/revoke' && request.method === 'POST') {
+          const body = await readBody(request);
+          if (!body || typeof body !== 'object' || !deviceStore.revoke(body.deviceId))
+            return sendJson(response, 404, { error: 'Dispositivo não encontrado.' });
+          onPairedDeviceRevoked(body.deviceId);
+          return sendJson(response, 200, { revoked: true });
+        }
+        return sendJson(response, 405, { error: 'Método não permitido.' });
       }
       if (request.method === 'POST' && pathname === '/api/token/regenerate') {
         if (

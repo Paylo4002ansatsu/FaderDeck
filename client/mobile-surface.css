@@ -83,6 +83,7 @@ html.fd-mobile-surface,
 
 .fd-mobile-toolbar.stage-active .fd-mobile-status,
 .fd-mobile-toolbar.stage-active .fd-mobile-fullscreen,
+.fd-mobile-toolbar.stage-active button[aria-label='Parear com novo QR ou IP'],
 .fd-mobile-toolbar.stage-active .fd-mobile-stage-icon {
   display: none;
 }
@@ -98,6 +99,7 @@ html.fd-mobile-surface,
   align-items: center;
   gap: 4px;
   min-width: 0;
+  overflow: hidden;
   color: #f8b84e;
   white-space: nowrap;
 }

@@ -22,6 +22,7 @@ function rejectRateLimited(socket, retryAfter) {
 function createWebSocketGateway({
   servers,
   getToken,
+  getPairedDevices = () => null,
   getLocalPort,
   layout,
   scheduleLayoutSave,
@@ -43,7 +44,9 @@ function createWebSocketGateway({
         socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
         return;
       }
-      if (!hasSameOriginHost(request)) {
+      const deviceId = requestUrl.searchParams.get('deviceId') || '';
+      const deviceStore = getPairedDevices();
+      if (!hasSameOriginHost(request, (origin) => deviceStore?.allowsOrigin(deviceId, origin))) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
         return;
       }
@@ -63,7 +66,17 @@ function createWebSocketGateway({
         rejectRateLimited(socket, limit.retryAfter);
         return;
       }
-      if (!safeEqual(requestUrl.searchParams.get('token') || '', getToken())) {
+      const origin = request.headers.origin || `http://${request.headers.host}`;
+      const allowed = deviceId
+        ? deviceStore?.verify(
+            deviceId,
+            origin,
+            requestUrl.searchParams.get('nonce') || '',
+            requestUrl.searchParams.get('proof') || '',
+            'ws',
+          )
+        : safeEqual(requestUrl.searchParams.get('token') || '', getToken());
+      if (!allowed) {
         const failure = pairingLimiter.fail(address);
         if (!failure.allowed) {
           rejectRateLimited(socket, failure.retryAfter);
@@ -77,6 +90,7 @@ function createWebSocketGateway({
       try {
         wss.handleUpgrade(request, socket, head, (client) => {
           client.authorized = true;
+          client.deviceId = deviceId;
           client.isMobile =
             !trustedLocalPanel &&
             (requestUrl.searchParams.get('device') === 'mobile' ||
@@ -166,7 +180,15 @@ function createWebSocketGateway({
     }
   }
 
-  return { broadcast, getStatus, closeAll, terminateAll, webSocketServer: wss };
+  function closeDevice(deviceId) {
+    for (const client of wss.clients) {
+      if (client.deviceId !== deviceId) continue;
+      client.authorized = false;
+      client.close(4001, 'Pareamento revogado');
+    }
+  }
+
+  return { broadcast, getStatus, closeAll, closeDevice, terminateAll, webSocketServer: wss };
 }
 
 module.exports = { createWebSocketGateway };

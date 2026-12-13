@@ -1,10 +1,12 @@
 'use strict';
 
-/* global indexedDB, getComputedStyle, document */
+/* global indexedDB, getComputedStyle, document, window */
 const { test, expect, devices } = require('@playwright/test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const http = require('node:http');
+const net = require('node:net');
 const Module = require('node:module');
 const { installDesktopOverlay } = require('./overlay-fixture.cjs');
 
@@ -345,6 +347,147 @@ test('mobile displays pairing lockout and does not retry during the wait', async
   expect(attempts).toBe(1);
 });
 
+test('installed shell opens from cache when a secure local origin is offline', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ...devices['iPhone 13'], serviceWorkers: 'allow' });
+  try {
+    const page = await context.newPage();
+    const url = new URL(bridge.mobileUrl());
+    url.hostname = 'localhost';
+    await page.goto(url.toString());
+    await expect(page.locator('.fd-mobile-status')).toHaveText('Conectado');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect
+      .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+      .toBe(true);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('.fd-mobile-status')).toHaveText('Reconectando ao FaderDeck...');
+    await expect(page.locator('.app-shell')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('mobile reconnects to another endpoint only after verifying the bridge', async ({ page }) => {
+  const port = bridge.getLanPort();
+  const sockets = new Set();
+  const proxy = http.createServer((request, response) => {
+    const upstream = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: request.url,
+        method: request.method,
+        headers: { ...request.headers, host: `127.0.0.1:${port}` },
+      },
+      (incoming) => {
+        response.writeHead(incoming.statusCode, incoming.headers);
+        incoming.pipe(response);
+      },
+    );
+    upstream.on('error', () => response.destroy());
+    request.pipe(upstream);
+  });
+  proxy.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  proxy.on('upgrade', (request, socket, head) => {
+    const upstream = net.connect(port, '127.0.0.1', () => {
+      const headers = { ...request.headers, host: `127.0.0.1:${port}` };
+      upstream.write(`${request.method} ${request.url} HTTP/${request.httpVersion}\r\n`);
+      for (const [name, value] of Object.entries(headers)) upstream.write(`${name}: ${value}\r\n`);
+      upstream.write('\r\n');
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+  });
+  const rogueRequests = [];
+  const rogue = http.createServer((request, response) => {
+    rogueRequests.push(request.url);
+    response.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+    });
+    response.end(JSON.stringify({ nonce: '0'.repeat(32), proof: '0'.repeat(64) }));
+  });
+  await Promise.all([
+    new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve)),
+    new Promise((resolve) => rogue.listen(0, '127.0.0.1', resolve)),
+  ]);
+  try {
+    const url = new URL(bridge.mobileUrl());
+    url.hostname = '127.0.0.1';
+    const seenSockets = [];
+    const pairingRequests = [];
+    page.on('websocket', (socket) => seenSockets.push(socket.url()));
+    page.on('request', (request) => {
+      if (['/api/auth', '/api/device/challenge'].includes(new URL(request.url()).pathname))
+        pairingRequests.push(request.url());
+    });
+    await page.goto(url.toString());
+    await expect(page.locator('.fd-mobile-status')).toHaveText('Conectado');
+    const secret = await page.evaluate(() => localStorage.getItem('faderdeck_pair_secret'));
+    expect(secret).toMatch(/^[a-f0-9]{64}$/);
+    await page.evaluate(
+      ({ roguePort, proxyPort }) => {
+        localStorage.setItem(
+          'faderdeck_discovered_endpoints',
+          JSON.stringify([
+            { endpoint: `127.0.0.1:${proxyPort}`, type: 'lan' },
+            { endpoint: `127.0.0.1:${roguePort}`, type: 'usb' },
+          ]),
+        );
+      },
+      { roguePort: rogue.address().port, proxyPort: proxy.address().port },
+    );
+    await page.route(`http://127.0.0.1:${port}/api/device/challenge*`, (route) => route.abort());
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect
+      .poll(
+        () => seenSockets.some((socket) => new URL(socket).port === String(proxy.address().port)),
+        {
+          timeout: 15000,
+        },
+      )
+      .toBe(true);
+    await expect(page.locator('.fd-mobile-status')).toHaveText('Conectado');
+    expect(rogueRequests.some((request) => request.startsWith('/api/device/challenge'))).toBe(true);
+    expect(
+      rogueRequests.some((request) => request.includes(secret) || request.startsWith('/api/auth')),
+    ).toBe(false);
+    expect(pairingRequests.some((request) => request.includes(secret))).toBe(false);
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('faderdeck_known_endpoints'))),
+    ).toContain(`127.0.0.1:${proxy.address().port}`);
+    const id = await page.evaluate(() => localStorage.getItem('faderdeck_device_id'));
+    const adminOrigin = `http://127.0.0.1:${bridge.getPort()}`;
+    const headers = { Origin: adminOrigin, 'X-FaderDeck-Token': bridge.getToken() };
+    const devices = await page.request.get(`${adminOrigin}/api/devices`, { headers });
+    expect(devices.ok()).toBe(true);
+    expect((await devices.json()).devices.some((device) => device.id === id)).toBe(true);
+    const revoked = await page.request.post(`${adminOrigin}/api/devices/revoke`, {
+      headers,
+      data: { deviceId: id },
+    });
+    expect(revoked.ok()).toBe(true);
+    await expect(page.locator('.fd-mobile-status')).toHaveText(
+      'Sessão expirada — escaneie o novo QR Code no computador',
+    );
+    expect(await page.evaluate(() => localStorage.getItem('faderdeck_pair_secret'))).toBeNull();
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await Promise.all([
+      new Promise((resolve) => proxy.close(resolve)),
+      new Promise((resolve) => rogue.close(resolve)),
+    ]);
+  }
+});
+
 test('mobile HTTP controller initializes, connects via WS and shows disconnect status', async ({
   page,
 }) => {
@@ -368,9 +511,11 @@ test('mobile HTTP controller initializes, connects via WS and shows disconnect s
   const firstSocket = new URL(sockets[0]);
   expect(firstSocket.host).toBe(new URL(url).host);
   expect(firstSocket.pathname).toBe('/ws');
-  expect(firstSocket.searchParams.get('token')).toBe(
-    new URLSearchParams(new URL(url).hash.slice(1)).get('bridgeToken'),
+  expect(firstSocket.searchParams.get('token')).toBeNull();
+  expect(firstSocket.searchParams.get('deviceId')).toBe(
+    await page.evaluate(() => localStorage.getItem('faderdeck_device_id')),
   );
+  expect(firstSocket.searchParams.get('proof')).toMatch(/^[a-f0-9]{64}$/);
 
   await page.evaluate(() => localStorage.setItem('faderdeck-bridge-url-v1', '127.0.0.1:8787'));
   sockets.length = 0;
@@ -382,7 +527,7 @@ test('mobile HTTP controller initializes, connects via WS and shows disconnect s
   const oldUrl = new URL(bridge.mobileUrl());
   let authAttempts = 0;
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/auth') authAttempts++;
+    if (['/api/auth', '/api/device/pair'].includes(new URL(request.url()).pathname)) authAttempts++;
   });
   await page.getByRole('button', { name: 'Abrir Modo Palco' }).click();
   bridge.rotateToken();
@@ -411,7 +556,8 @@ test('mobile HTTP controller initializes, connects via WS and shows disconnect s
   sockets.length = 0;
   await page.goto(newQr.toString());
   await expect(page.locator('.fd-mobile-status')).toHaveText('Conectado');
-  expect(new URL(sockets[0]).searchParams.get('token')).toBe(bridge.getToken());
+  expect(new URL(sockets[0]).searchParams.get('token')).toBeNull();
+  expect(new URL(sockets[0]).searchParams.get('proof')).toMatch(/^[a-f0-9]{64}$/);
   await page.getByRole('button', { name: 'Abrir Modo Palco' }).click();
   await bridge.shutdown();
   await expect(page.getByRole('button', { name: 'Sair do modo Palco' })).toBeVisible();
@@ -420,5 +566,5 @@ test('mobile HTTP controller initializes, connects via WS and shows disconnect s
   const faderBox = await page.locator('.stage-lane-fader').first().boundingBox();
   expect(warningBox.y + warningBox.height).toBeLessThanOrEqual(faderBox.y);
   await page.getByRole('button', { name: 'Sair do modo Palco' }).click();
-  await expect(page.locator('.fd-mobile-status')).toHaveText('Reconectando...');
+  await expect(page.locator('.fd-mobile-status')).toHaveText('Reconectando ao FaderDeck...');
 });
