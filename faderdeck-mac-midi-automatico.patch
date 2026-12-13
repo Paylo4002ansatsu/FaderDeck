@@ -1,0 +1,92 @@
+diff --git a/assets/qr-overlay.js b/assets/qr-overlay.js
+index caf0ccb..c273465 100644
+--- a/assets/qr-overlay.js
++++ b/assets/qr-overlay.js
+@@ -72,6 +72,7 @@
+   .fdqr-midi-footer label{display:flex;align-items:center;gap:6px}
+   .fdqr-midi-footer select{max-width:min(260px,55vw);padding:5px;background:#0c1716;color:#eef8f6;border:1px solid #2a5b50;border-radius:6px}
+   .fdqr-midi-feedback{color:#2fe0c0}
++  .fdqr-midi-link{border:0;padding:0;background:transparent;color:#2fe0c0;font:inherit;text-decoration:underline;cursor:pointer}
+   #fd-account-status{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:2147482000;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 28px);padding:7px 10px;border:1px solid #2a3d3b;border-radius:10px;background:#13201f;color:#a9c4c0;box-shadow:0 4px 18px rgba(0,0,0,.4);font:11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+   #fd-account-status button{border:0;background:transparent;color:#2fe0c0;font:600 11px -apple-system,sans-serif;cursor:pointer}
+   #fd-account-status .fd-app-version{color:#819b97;font-size:10px;white-space:nowrap}
+@@ -1333,7 +1334,10 @@
+         '<p><strong>iPhone/iPad:</strong> conecte o cabo, confie no computador e ative Acesso Pessoal; no Windows, use Dispositivos Apple ou iTunes.</p></details>' +
+         '<p class="fdqr-note">Use uma rede confiável: a conexão local não é criptografada.</p></div>' +
+         '<p class="fdqr-status" role="status"></p>' +
+-        '<div class="fdqr-midi-footer" hidden><label>Saída MIDI <select data-midi-select></select></label>' +
++        '<div class="fdqr-midi-footer" hidden><span data-midi-auto hidden></span>' +
++        '<button class="fdqr-midi-link" type="button" data-midi-advanced hidden ' +
++        'aria-expanded="false">Avançado</button>' +
++        '<label data-midi-choice>Saída MIDI <select data-midi-select></select></label>' +
+         '<span class="fdqr-midi-feedback" data-midi-feedback role="status"></span></div>' +
+         '<button class="fdqr-act sec" type="button" data-close>Fechar</button></div>';
+       document.body.appendChild(modal);
+@@ -1493,6 +1497,10 @@
+       if (isWindows || (window.faderDeckMidi?.platform === 'darwin' && canPair)) {
+         const select = modal.querySelector('[data-midi-select]');
+         const feedback = modal.querySelector('[data-midi-feedback]');
++        const autoName = modal.querySelector('[data-midi-auto]');
++        const advanced = modal.querySelector('[data-midi-advanced]');
++        const choice = modal.querySelector('[data-midi-choice]');
++        let advancedOpen = false;
+         let refreshGeneration = 0;
+         let currentPorts;
+         async function refreshMidi() {
+@@ -1512,6 +1520,20 @@
+             if (isWindows) outputReady = Boolean(outputName);
+             guide.hidden = !isWindows || outputReady;
+             connected.hidden = !outputName && ports.outputs.length === 0;
++            // -2 = VIRTUAL_OUTPUT_INDEX (bridge/midi-manager.cjs): no Mac a porta
++            // virtual já nasce criada e selecionada (ou restaurada a preferência
++            // salva), então o seletor expandido é só um ajuste avançado.
++            const automaticMacOutput =
++              window.faderDeckMidi?.platform === 'darwin' &&
++              ports.outputIndex === -2 &&
++              Boolean(outputName);
++            if (!automaticMacOutput) advancedOpen = false;
++            autoName.hidden = !automaticMacOutput;
++            if (automaticMacOutput)
++              autoName.textContent = `Saída MIDI automática: ${outputName}`;
++            advanced.hidden = !automaticMacOutput;
++            advanced.setAttribute('aria-expanded', String(advancedOpen));
++            choice.hidden = automaticMacOutput && !advancedOpen;
+             if (!connected.hidden) {
+               select.replaceChildren();
+               if (!outputName) {
+@@ -1553,7 +1575,13 @@
+             statusEl.textContent = `Não foi possível abrir o site do loopMIDI: ${error.message}`;
+           }
+         });
++        advanced.addEventListener('click', () => {
++          advancedOpen = !advancedOpen;
++          advanced.setAttribute('aria-expanded', String(advancedOpen));
++          choice.hidden = !advancedOpen;
++        });
+         select.addEventListener('change', async () => {
++          advancedOpen = false;
+           if (midiPollTimer !== null) clearTimeout(midiPollTimer);
+           midiPollTimer = null;
+           refreshGeneration += 1;
+diff --git a/tests/e2e/windows-midi-connect.spec.js b/tests/e2e/windows-midi-connect.spec.js
+index 8e7ecb5..15b4f4d 100644
+--- a/tests/e2e/windows-midi-connect.spec.js
++++ b/tests/e2e/windows-midi-connect.spec.js
+@@ -386,6 +386,9 @@ test('macOS opens the QR without showing the Windows assistant', async ({ page }
+   await page.locator('.midi-status-pill').click();
+   await expect(page.getByAltText('QR para conectar o celular')).toBeVisible();
+   await expect(page.getByText('Passo 1:', { exact: false })).toBeHidden();
++  await expect(page.getByText('Saída MIDI automática: FaderDeck (virtual)')).toBeVisible();
++  await expect(page.locator('[data-midi-select]')).toBeHidden();
++  await page.getByRole('button', { name: 'Avançado' }).click();
+   await expect(page.getByLabel('Saída MIDI')).toHaveValue('-2');
+   expect(await page.evaluate(() => window.testMidi.calls)).toBe(0);
+ });
+@@ -412,6 +415,7 @@ test('macOS applies a new output immediately while preserving the MIDI input', a
+     });
+   });
+   await page.locator('.midi-status-pill').click();
++  await page.getByRole('button', { name: 'Avançado' }).click();
+   await page.getByLabel('Saída MIDI').selectOption({ label: 'Synth' });
+   await expect(page.locator('[data-midi-feedback]')).toHaveText('Alterada ✓');
+   expect(selection).toEqual({ outputIndex: 0, inputIndex: 2 });
