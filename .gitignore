@@ -6,6 +6,7 @@ playwright-report/
 test-results/
 bridge/runtime-config.generated.cjs
 .faderdeck-build/
+.faderdeck-secrets/
 
 # Local environment and secrets
 .env

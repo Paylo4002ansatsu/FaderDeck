@@ -247,7 +247,10 @@ test('desktop, phone and DAW synchronize controls and QR connection feedback', a
       const socket = new WebSocket(
         `ws://127.0.0.1:${bridge.getLanPort()}/ws?token=wrong&device=mobile`,
         {
-          headers: { 'User-Agent': 'iPhone Mobile' },
+          headers: {
+            'User-Agent': 'iPhone Mobile',
+            Origin: `http://127.0.0.1:${bridge.getLanPort()}`,
+          },
         },
       );
       socket.on('unexpected-response', (_request, response) => resolve(response.statusCode));

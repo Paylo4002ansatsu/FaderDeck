@@ -4,14 +4,58 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const { createHmac, generateKeyPairSync, sign } = require('node:crypto');
 const {
-  createEntitlementService,
+  createEntitlementService: createService,
   generateDeviceHash,
   getDeviceHash,
 } = require('../bridge/entitlement-service.cjs');
 const { getSupabaseClient, isSupabaseConfigured } = require('../bridge/supabase-client.cjs');
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+const signingKeys = generateKeyPairSync('ed25519');
+
+function createEntitlementService(options = {}) {
+  let userId;
+  const getSession = options.getSession;
+  const validateLicense = options.validateLicense;
+  return createService({
+    ...options,
+    verificationKey: signingKeys.publicKey,
+    ...(getSession
+      ? {
+          getSession: async () => {
+            const session = await getSession();
+            userId = session?.user?.id;
+            return session;
+          },
+        }
+      : {}),
+    ...(validateLicense
+      ? {
+          validateLicense: async (body) => {
+            const result = await validateLicense(body);
+            if (!result || typeof result !== 'object') return result;
+            const payload = {
+              ...result,
+              issued_at: result.server_time,
+              license_id: result.kind === 'license' && result.allowed ? 'test-license' : null,
+              device_id: body.device_hash,
+              user_id: userId,
+              nonce: body.nonce,
+            };
+            const bytes = Buffer.from(JSON.stringify(payload));
+            return {
+              signed_entitlement: {
+                payload: bytes.toString('base64url'),
+                signature: sign(null, bytes, signingKeys.privateKey).toString('base64url'),
+              },
+            };
+          },
+        }
+      : {}),
+  });
+}
 
 function validEntitlement(overrides = {}) {
   const serverTime = '2026-11-26T12:00:00.000Z';
@@ -97,7 +141,7 @@ test('accepts a valid server entitlement and sends the local device hash', async
   assert.equal(entitlement.kind, 'license');
   assert.equal(requestBody.device_hash, 'stable-device-hash');
   assert.equal(requestBody.device_label, 'Test computer');
-  assert.equal(requestBody.offline_grace_hours, 360);
+  assert.equal(requestBody.offline_grace_hours, 168);
 });
 
 test('transfer uses the current machine, explicit confirmation and no offline fallback', async () => {
@@ -232,10 +276,10 @@ test('accepts a 72-hour grace period and expires it at the exact limit', async (
   assert.equal((await service.getEntitlement()).allowed, false);
 });
 
-test('rejects a license grace period longer than 15 days', async () => {
+test('rejects a license grace period longer than 7 days', async () => {
   const entitlement = validEntitlement({ kind: 'license' });
   entitlement.offline_grace_until = new Date(
-    Date.parse(entitlement.server_time) + 15 * DAY_IN_MILLISECONDS + 1,
+    Date.parse(entitlement.server_time) + 7 * DAY_IN_MILLISECONDS + 1,
   ).toISOString();
   const service = createEntitlementService({
     getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
@@ -464,7 +508,7 @@ test('a persisted snapshot cannot restore access without its matching saved sess
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
 });
 
-test('rejects a tampered offline snapshot and signs a valid legacy snapshot', async () => {
+test('rejects a tampered offline snapshot', async () => {
   const saved = new Map();
   const storage = {
     getItem: async (key) => saved.get(key) ?? null,
@@ -485,19 +529,67 @@ test('rejects a tampered offline snapshot and signs a valid legacy snapshot', as
   };
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
   const cacheKey = 'faderdeck-offline-entitlement-v2';
-  const signingKey = 'faderdeck-offline-signing-key-v1';
-  const legacy = JSON.parse(saved.get(cacheKey));
-  delete legacy.signature;
-  saved.set(cacheKey, JSON.stringify(legacy));
-  saved.delete(signingKey);
+  const original = saved.get(cacheKey);
+  const keyName = 'faderdeck-offline-signing-key-v1';
+  const key = saved.get(keyName);
+  const forged = JSON.parse(original);
+  const payload = JSON.parse(Buffer.from(forged.serverProof.payload, 'base64url'));
+  payload.offline_grace_until = '2099-01-01T00:00:00.000Z';
+  forged.serverProof.payload = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  delete forged.signature;
+  forged.signature = createHmac('sha256', Buffer.from(key, 'hex'))
+    .update(JSON.stringify(forged))
+    .digest('hex');
+  saved.set(cacheKey, JSON.stringify(forged));
   offline = true;
-  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
+  saved.set(cacheKey, original);
+  saved.set(keyName, key);
   const signed = JSON.parse(saved.get(cacheKey));
   assert.match(signed.signature, /^[0-9a-f]{64}$/);
   signed.email = 'altered@example.invalid';
   saved.set(cacheKey, JSON.stringify(signed));
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
   assert.equal(saved.size, 0);
+});
+
+test('caps a verified legacy cache at seven days without invalidating the offline session', async () => {
+  const saved = new Map();
+  const storage = {
+    getItem: async (key) => saved.get(key) ?? null,
+    setItem: async (key, value) => saved.set(key, value),
+    removeItem: async (key) => saved.delete(key),
+  };
+  let now = Date.parse('2026-11-26T12:00:00.000Z');
+  let offline = false;
+  const options = {
+    storage,
+    wallNow: () => now,
+    monotonicNow: () => 1000,
+    getDeviceHash: () => 'a'.repeat(64),
+    getSession: async () => {
+      if (offline) throw Object.assign(new Error('offline'), { name: 'AuthRetryableFetchError' });
+      return { access_token: 'token', user: { id: 'user' } };
+    },
+    validateLicense: async () => validEntitlement({ kind: 'license', expires_at: null }),
+  };
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
+  const cacheKey = 'faderdeck-offline-entitlement-v2';
+  const legacy = JSON.parse(saved.get(cacheKey));
+  delete legacy.signature;
+  delete legacy.serverProof;
+  legacy.entitlement.offline_grace_until = new Date(now + 15 * DAY_IN_MILLISECONDS).toISOString();
+  legacy.sessionValidUntil = legacy.entitlement.offline_grace_until;
+  const key = Buffer.from(saved.get('faderdeck-offline-signing-key-v1'), 'hex');
+  legacy.signature = createHmac('sha256', key).update(JSON.stringify(legacy)).digest('hex');
+  saved.set(cacheKey, JSON.stringify(legacy));
+  offline = true;
+  now += 7 * DAY_IN_MILLISECONDS - 1;
+  const service = createEntitlementService(options);
+  assert.equal((await service.getEntitlement()).allowed, true);
+  assert.equal(service.getOfflineSession().user.id, 'user');
+  now += 1;
+  assert.equal((await createEntitlementService(options).getEntitlement()).allowed, false);
 });
 
 test('persisted offline grace expires at 72 hours after restart', async () => {
@@ -539,7 +631,7 @@ test('persisted offline grace expires at 72 hours after restart', async () => {
 });
 
 for (const plan of ['solo_30', 'multi_50']) {
-  test(`${plan} remains available offline for 15 days, but not at the deadline`, async () => {
+  test(`${plan} remains available offline for 7 days, but not at the deadline`, async () => {
     let now = Date.parse('2026-11-26T12:00:00.000Z');
     let offline = false;
     const saved = new Map();
@@ -563,16 +655,16 @@ for (const plan of ['solo_30', 'multi_50']) {
           kind: 'license',
           plan_code: plan,
           expires_at: null,
-          offline_grace_until: new Date(now + 15 * DAY_IN_MILLISECONDS).toISOString(),
+          offline_grace_until: new Date(now + 7 * DAY_IN_MILLISECONDS).toISOString(),
         }),
     };
     assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
     const snapshot = JSON.parse(saved.get('faderdeck-offline-entitlement-v2'));
     assert.equal(snapshot.licenseStatus, plan === 'solo_30' ? 'solo' : 'multi');
     assert.equal(snapshot.machineId, 'a'.repeat(64));
-    assert.equal(Date.parse(snapshot.sessionValidUntil) - now, 15 * DAY_IN_MILLISECONDS);
+    assert.equal(Date.parse(snapshot.sessionValidUntil) - now, 7 * DAY_IN_MILLISECONDS);
     offline = true;
-    now += 15 * DAY_IN_MILLISECONDS - 1;
+    now += 7 * DAY_IN_MILLISECONDS - 1;
     assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);
     now += 1;
     const denied = await createEntitlementService(options).getEntitlement();
@@ -715,7 +807,7 @@ test('offline clock rollback beyond one minute invalidates the persisted cache',
       validEntitlement({
         kind: 'license',
         expires_at: null,
-        offline_grace_until: new Date(now + 15 * DAY_IN_MILLISECONDS).toISOString(),
+        offline_grace_until: new Date(now + 7 * DAY_IN_MILLISECONDS).toISOString(),
       }),
   };
   assert.equal((await createEntitlementService(options).getEntitlement()).allowed, true);

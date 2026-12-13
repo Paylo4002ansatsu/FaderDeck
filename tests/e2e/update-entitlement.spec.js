@@ -4,6 +4,7 @@
 const { test, expect } = require('@playwright/test');
 const http = require('node:http');
 const path = require('node:path');
+const { generateKeyPairSync, sign } = require('node:crypto');
 const { createHttpHandler } = require('../../bridge/http-router.cjs');
 const { createWebSocketGateway } = require('../../bridge/websocket-gateway.cjs');
 const { createEntitlementService } = require('../../bridge/entitlement-service.cjs');
@@ -183,6 +184,7 @@ for (const kind of ['license', 'trial']) {
     const start = Date.parse('2026-11-26T12:00:00.000Z');
     let now = start;
     let offline = false;
+    const keys = generateKeyPairSync('ed25519');
     const items = new Map();
     const storage = {
       getItem: async (key) => items.get(key) ?? null,
@@ -205,18 +207,33 @@ for (const kind of ['license', 'trial']) {
       getDeviceHash: () => 'a'.repeat(64),
       wallNow: () => now,
       monotonicNow: () => 1000,
-      validateLicense: async () => ({
-        allowed: true,
-        kind,
-        plan_code: kind === 'license' ? 'solo_30' : 'trial',
-        server_time: new Date(start).toISOString(),
-        expires_at: kind === 'trial' ? new Date(start + 7 * day).toISOString() : null,
-        offline_grace_until: new Date(start + (kind === 'trial' ? day : 15 * day)).toISOString(),
-      }),
+      verificationKey: keys.publicKey,
+      validateLicense: async ({ nonce, device_hash: deviceId }) => {
+        const payload = {
+          allowed: true,
+          kind,
+          plan_code: kind === 'license' ? 'solo_30' : 'trial',
+          server_time: new Date(start).toISOString(),
+          issued_at: new Date(start).toISOString(),
+          expires_at: kind === 'trial' ? new Date(start + 7 * day).toISOString() : null,
+          offline_grace_until: new Date(start + (kind === 'trial' ? day : 7 * day)).toISOString(),
+          license_id: kind === 'license' ? 'license' : null,
+          device_id: deviceId,
+          user_id: 'user',
+          nonce,
+        };
+        const bytes = Buffer.from(JSON.stringify(payload));
+        return {
+          signed_entitlement: {
+            payload: bytes.toString('base64url'),
+            signature: sign(null, bytes, keys.privateKey).toString('base64url'),
+          },
+        };
+      },
     };
     expect((await createEntitlementService(options).getEntitlement()).allowed).toBe(true);
     offline = true;
-    now += (kind === 'trial' ? day : 15 * day) - 1;
+    now += (kind === 'trial' ? day : 7 * day) - 1;
     const fixture = await createFixture(null, false, {
       entitlementService: createEntitlementService(options),
       getCurrentSession: getSession,

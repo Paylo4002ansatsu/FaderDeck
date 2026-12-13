@@ -10,7 +10,13 @@ const { createUpdateDownloader, installerUrl } = require('../bridge/update-downl
 
 const url =
   'https://github.com/Paylo4002ansatsu/FaderDeck/releases/download/1.0.10/FaderDeck-Mac.dmg';
-const update = { updateAvailable: true, latestVersion: '1.0.10', downloadUrl: url };
+const digestOf = (value) => `sha256:${createHash('sha256').update(value).digest('hex')}`;
+const update = {
+  updateAvailable: true,
+  latestVersion: '1.0.10',
+  downloadUrl: url,
+  downloadDigest: digestOf('file'),
+};
 
 async function until(predicate) {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -117,6 +123,7 @@ test('rejects incomplete transfers and opens the Windows installer on success', 
     platform: 'win32',
     getUpdateStatus: async () => ({
       ...update,
+      downloadDigest: digestOf('abcd'),
       downloadUrl:
         'https://github.com/Paylo4002ansatsu/FaderDeck/releases/download/1.0.10/FaderDeck-Windows-Setup.exe',
     }),
@@ -133,4 +140,29 @@ test('rejects incomplete transfers and opens the Windows installer on success', 
   downloader.start();
   await until(() => downloader.status().phase === 'complete' && opened.length === 1);
   assert.equal(path.basename(opened[0]), 'FaderDeck-Windows-Setup.exe');
+});
+
+test('rejects missing and malformed digests before downloading', async (t) => {
+  for (const digest of [undefined, 'sha256:wrong']) {
+    const { downloader, opened } = await fixture(t, {
+      getUpdateStatus: async () => ({ ...update, downloadDigest: digest }),
+      fetchImpl: async () => assert.fail('download without a digest'),
+    });
+    downloader.start();
+    await until(() => downloader.status().phase === 'error');
+    assert.match(downloader.status().error, /verificação/);
+    assert.equal(opened.length, 0);
+  }
+});
+
+test('rejects and removes an installer modified after download', async (t) => {
+  const { downloader, opened } = await fixture(t, {
+    fetchImpl: async () => new Response('file', { headers: { 'content-length': '4' } }),
+  });
+  downloader.start();
+  await until(() => downloader.status().phase === 'complete' && opened.length === 1);
+  await fs.writeFile(opened[0], 'tampered');
+  await assert.rejects(downloader.open(), /integridade/);
+  await assert.rejects(fs.stat(opened[0]), { code: 'ENOENT' });
+  assert.equal(opened.length, 1);
 });

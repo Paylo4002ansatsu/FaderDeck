@@ -1,5 +1,13 @@
 'use strict';
 
+const EXTERNAL_HOSTS = new Set([
+  'faderdeck.com.br',
+  'www.faderdeck.com.br',
+  'github.com',
+  'www.tobias-erichsen.de',
+  'checkout.infinitepay.io',
+]);
+
 function isTrustedPanelUrl(value, port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
   try {
@@ -19,7 +27,14 @@ function isTrustedPanelUrl(value, port) {
 function safeExternalUrl(value) {
   try {
     const target = new URL(value);
-    if (target.protocol !== 'https:' && target.protocol !== 'http:') return null;
+    if (
+      target.protocol !== 'https:' ||
+      target.username ||
+      target.password ||
+      target.port ||
+      !EXTERNAL_HOSTS.has(target.hostname)
+    )
+      return null;
     return target.href;
   } catch {
     return null;

@@ -93,6 +93,8 @@ test('fuses are applied after universal slices have been merged', async () => {
   assert.equal(config[FuseV1Options.OnlyLoadAppFromAsar], true);
   assert.equal(config[FuseV1Options.EnableEmbeddedAsarIntegrityValidation], true);
   assert.equal(config[FuseV1Options.RunAsNode], false);
+  assert.equal(config[FuseV1Options.EnableCookieEncryption], true);
+  assert.equal(config[FuseV1Options.EnableNodeOptionsEnvironmentVariable], false);
   assert.equal(config[FuseV1Options.EnableNodeCliInspectArguments], false);
 });
 

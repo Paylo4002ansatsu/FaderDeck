@@ -25,6 +25,8 @@ const browserFiles = [
 export default [
   {
     ignores: [
+      '.faderdeck-build/**',
+      '.faderdeck-secrets/**',
       'client/assets/**',
       'client/pwa-crypto.js',
       'coverage/**',

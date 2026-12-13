@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream } = require('node:fs');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createHash } = require('node:crypto');
@@ -80,6 +80,7 @@ function createUpdateDownloader({
 }) {
   let state = { phase: 'idle', platform };
   let installerPath = null;
+  let installerDigest = null;
   let job = null;
 
   function status() {
@@ -87,19 +88,38 @@ function createUpdateDownloader({
   }
 
   async function open() {
-    if (!installerPath) throw new Error('O instalador ainda não está disponível.');
-    const error = await openPath(installerPath);
+    if (!installerPath || !installerDigest)
+      throw new Error('O instalador ainda não está disponível.');
+    const file = installerPath;
+    const digest = installerDigest;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    if (`sha256:${hash.digest('hex')}` !== digest) {
+      await fs.unlink(file);
+      if (installerPath === file) {
+        installerPath = null;
+        installerDigest = null;
+      }
+      throw new Error('O instalador não passou na verificação de integridade.');
+    }
+    if (installerPath !== file || installerDigest !== digest)
+      throw new Error('O instalador mudou durante a verificação.');
+    const error = await openPath(file);
     if (error) throw new Error(`Não foi possível abrir o instalador: ${error}`);
   }
 
   async function download() {
     let directory;
     let file;
+    let temporaryFile;
     try {
       const update = await getUpdateStatus();
       if (!update?.updateAvailable) throw new Error('Não há uma atualização disponível.');
       const selected = installerUrl(update.downloadUrl, update.latestVersion, platform);
-      if (update.downloadDigest && !/^sha256:[a-f0-9]{64}$/i.test(update.downloadDigest))
+      if (
+        typeof update.downloadDigest !== 'string' ||
+        !/^sha256:[a-f0-9]{64}$/i.test(update.downloadDigest)
+      )
         throw new Error('A verificação do instalador é inválida.');
       const response = await fetchInstaller(selected.url, fetchImpl);
       const lengthHeader = response.headers.get('content-length');
@@ -108,6 +128,7 @@ function createUpdateDownloader({
         throw new Error('O tamanho do instalador é inválido.');
       directory = await fs.mkdtemp(path.join(tempDir, 'faderdeck-update-'));
       file = path.join(directory, selected.filename);
+      temporaryFile = `${file}.part`;
       let received = 0;
       const hash = createHash('sha256');
       const started = now();
@@ -134,16 +155,16 @@ function createUpdateDownloader({
       await pipeline(
         Readable.fromWeb(response.body),
         progress,
-        createWriteStream(file, { flags: 'wx', mode: 0o600 }),
+        createWriteStream(temporaryFile, { flags: 'wx', mode: 0o600 }),
       );
       if (!received || (total !== null && received !== total))
         throw new Error('O download foi interrompido antes de terminar.');
-      if (
-        update.downloadDigest &&
-        `sha256:${hash.digest('hex')}` !== update.downloadDigest.toLowerCase()
-      )
+      if (`sha256:${hash.digest('hex')}` !== update.downloadDigest.toLowerCase())
         throw new Error('O instalador baixado não passou na verificação de integridade.');
+      await fs.rename(temporaryFile, file);
+      temporaryFile = null;
       installerPath = file;
+      installerDigest = update.downloadDigest.toLowerCase();
       state = {
         phase: 'complete',
         platform,
@@ -158,8 +179,8 @@ function createUpdateDownloader({
         state = { ...state, openError: error.message };
       }
     } catch (error) {
-      if (file)
-        await fs.unlink(file).catch((cleanupError) => {
+      for (const candidate of [temporaryFile, file].filter(Boolean))
+        await fs.unlink(candidate).catch((cleanupError) => {
           if (cleanupError.code !== 'ENOENT')
             console.error('Não foi possível limpar o download:', cleanupError);
         });
@@ -178,6 +199,7 @@ function createUpdateDownloader({
   function start() {
     if (job) return status();
     installerPath = null;
+    installerDigest = null;
     state = {
       phase: 'downloading',
       platform,

@@ -75,12 +75,17 @@
       "!bridge/supabase-client.cjs",
       "!bridge/http-router.cjs",
       "!bridge/machine-id.cjs",
+      "!bridge/websocket-gateway.cjs",
+      "!bridge/entitlement-service.cjs",
+      "!bridge/entitlement-signature.cjs",
+      "!bridge/update-downloader.cjs",
       {
         "from": ".faderdeck-build/bridge",
         "to": "bridge"
       },
       "client/**/*",
       "assets/**/*",
+      "!**/*.map",
       "package.json"
     ],
     "mac": {

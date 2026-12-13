@@ -50,7 +50,7 @@ No celular ou tablet, use a Grade ou o Palco para tocar faders. A edição e as 
 Os pads estão temporariamente ocultos na interface. Layouts e presets existentes
 com pads continuam compatíveis e preservam esses controles ao salvar ou exportar.
 
-> **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet. Após validação online, o acesso offline dura até 24 horas no teste e 15 dias na licença, respeitando a expiração do acesso.
+> **Rede e acesso:** use uma rede confiável: HTTP/WS não é criptografado, portanto não compartilhe o QR nem exponha a ponte à internet. A autenticação inicial requer internet. Após validação online, o acesso offline dura até 24 horas no teste e 7 dias na licença, respeitando a expiração do acesso.
 
 O código de pareamento permanece o mesmo ao reiniciar o aplicativo. Ao gerar um novo código na administração, os celulares anteriores precisam escanear o novo QR.
 
@@ -86,6 +86,26 @@ Ao abrir o painel desktop, o FaderDeck verifica as releases publicadas e avisa q
 ## Segurança de versão mínima e publicação
 
 As Edge Functions comerciais (`trial-start`, `trial-status`, `license-validate` e `device-remove`) exigem `x-app-version` e JWT Supabase válido. A migration `20261129000000_minimum_supported_app_version.sql` cria `public.app_config`; sua leitura é pública e somente `service_role` pode escrever. A política bloqueia builds abaixo de `min_supported_version` com HTTP 426 (`APP_OUTDATED`). O cliente Electron envia a versão retornada por `app.getVersion()` e habilita MIDI, WebSocket e acesso LAN após validação online ou dentro da janela offline armazenada com segurança para a conta e o computador. Uma rejeição explícita do servidor invalida o acesso armazenado.
+
+### Implantação da licença assinada
+
+Antes de publicar o novo executável, configure o segredo `FADERDECK_ENTITLEMENT_PRIVATE_KEY`
+no projeto Supabase e implante a função `license-validate`. A versão nova exige respostas
+assinadas; publicá-la antes da função impede a validação online. Os clientes anteriores continuam
+recebendo o formato antigo. Caches antigos com integridade local válida continuam funcionando
+por até sete dias; caches sem integridade verificável exigem revalidação online.
+
+Com o projeto Supabase correto vinculado e o arquivo privado local preparado, execute:
+
+```bash
+npx supabase secrets set --env-file .faderdeck-secrets/supabase.env
+npx supabase functions deploy license-validate
+```
+
+O arquivo privado é ignorado pelo Git; mantenha cópia segura fora do repositório, não o inclua em
+artefatos nem o compartilhe em mensagens. A chave pública correspondente está no verificador
+do aplicativo. A substituição da chave exige coordenar a nova chave pública e a implantação do
+servidor antes da release. Teste o upgrade e uma conta válida antes da publicação.
 
 ### Checklist para elevar `min_supported_version`
 

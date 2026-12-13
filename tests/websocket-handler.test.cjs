@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { generateKeyPairSync, sign } = require('node:crypto');
 const test = require('node:test');
 const { attachWebSocketHandlers } = require('../bridge/websocket-handler.cjs');
 const { createEntitlementService } = require('../bridge/entitlement-service.cjs');
@@ -89,18 +90,34 @@ test('blocks real MIDI forwarding when the offline trial expires', async () => {
   const day = 24 * 60 * 60 * 1000;
   const start = Date.parse('2026-11-26T12:00:00.000Z');
   let now = start + 6.5 * day;
+  const keys = generateKeyPairSync('ed25519');
   const service = createEntitlementService({
     wallNow: () => now,
     monotonicNow: () => now,
     getSession: async () => ({ access_token: 'token', user: { id: 'user' } }),
     getDeviceHash: () => 'a'.repeat(64),
-    validateLicense: async () => ({
-      allowed: true,
-      kind: 'trial',
-      expires_at: new Date(start + 7 * day).toISOString(),
-      server_time: new Date(now).toISOString(),
-      offline_grace_until: new Date(now + day).toISOString(),
-    }),
+    verificationKey: keys.publicKey,
+    validateLicense: async ({ nonce, device_hash: deviceId }) => {
+      const payload = {
+        allowed: true,
+        kind: 'trial',
+        expires_at: new Date(start + 7 * day).toISOString(),
+        server_time: new Date(now).toISOString(),
+        issued_at: new Date(now).toISOString(),
+        offline_grace_until: new Date(now + day).toISOString(),
+        license_id: null,
+        device_id: deviceId,
+        user_id: 'user',
+        nonce,
+      };
+      const bytes = Buffer.from(JSON.stringify(payload));
+      return {
+        signed_entitlement: {
+          payload: bytes.toString('base64url'),
+          signature: sign(null, bytes, keys.privateKey).toString('base64url'),
+        },
+      };
+    },
   });
   assert.equal((await service.getEntitlement()).allowed, true);
   const fixture = createFixture({ entitlementService: service });

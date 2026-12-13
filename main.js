@@ -54,6 +54,17 @@ app.on('window-all-closed', () => {});
 app.on('activate', () => {
   if (bridge) openPanel().catch(reportPanelError);
 });
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.on('will-navigate', (event, destination) => {
+    if (!isTrustedPanelUrl(destination, port)) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (panelWindow && !panelWindow.isDestroyed() && contents === panelWindow.webContents)
+      openExternalUrl(url);
+    return { action: 'deny' };
+  });
+});
 app.on('before-quit', (event) => {
   if (quitting || !bridge) return;
   event.preventDefault();
@@ -124,10 +135,19 @@ async function autoShowQrIfNeeded() {
 // ---------- janela do painel ----------
 function openExternalUrl(value) {
   const target = safeExternalUrl(value);
-  if (!target) return;
+  if (!target) {
+    dialog.showErrorBox('FaderDeck', 'Este link externo não é permitido.');
+    return;
+  }
+  const reportExternalError = (error) => {
+    console.error('Não foi possível abrir o link externo:', error);
+    dialog.showErrorBox('FaderDeck', 'Não foi possível abrir o link no navegador.');
+  };
   try {
-    shell.openExternal(target).catch(() => {});
-  } catch {}
+    shell.openExternal(target).catch(reportExternalError);
+  } catch (error) {
+    reportExternalError(error);
+  }
 }
 
 function reportPanelError(error) {
@@ -161,18 +181,12 @@ function openPanel() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
       preload: path.join(__dirname, 'update-preload.cjs'),
     },
   });
   panelWindow = window;
   const contents = window.webContents;
-  contents.on('will-navigate', (event, destination) => {
-    if (!isTrustedPanelUrl(destination, port)) event.preventDefault();
-  });
-  contents.setWindowOpenHandler(({ url }) => {
-    openExternalUrl(url);
-    return { action: 'deny' };
-  });
   window.on('closed', () => {
     if (panelWindow === window) {
       panelWindow = null;

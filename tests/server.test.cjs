@@ -46,7 +46,16 @@ function request(port, requestPath, body, method = 'GET', additionalHeaders = {}
 
 function rejectedWebSocket(url, options = {}) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, options);
+    const { withoutOrigin, ...socketOptions } = options;
+    const origin = new URL(url);
+    origin.protocol = origin.protocol === 'wss:' ? 'https:' : 'http:';
+    const socket = new WebSocket(url, {
+      ...socketOptions,
+      headers: {
+        ...(withoutOrigin ? {} : { Origin: origin.origin }),
+        ...socketOptions.headers,
+      },
+    });
     let settled = false;
     const finish = (status) => {
       if (settled) return;
@@ -589,6 +598,12 @@ test('server does not listen on import, retries an occupied port, and survives m
     200,
   );
   assert.equal(await rejectedWebSocket(`ws://127.0.0.1:${port}/ws`), 401);
+  assert.equal(
+    await rejectedWebSocket(`ws://127.0.0.1:${port}/ws?token=${bridge.getToken()}`, {
+      withoutOrigin: true,
+    }),
+    403,
+  );
   assert.equal(
     await rejectedWebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: localOrigin } }),
     401,

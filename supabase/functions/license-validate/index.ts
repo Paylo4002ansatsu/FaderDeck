@@ -6,6 +6,7 @@ import {
   jsonResponse,
   readJsonObject,
 } from '../_shared/auth.ts';
+import { signEntitlement } from '../_shared/entitlement-signature.mjs';
 
 Deno.serve(async (request: Request): Promise<Response> => {
   try {
@@ -24,6 +25,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
     if (body.reactivate !== undefined && typeof body.reactivate !== 'boolean') {
       throw new HttpError(400, 'reactivate must be a boolean.');
+    }
+    if (
+      body.nonce !== undefined &&
+      (typeof body.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(body.nonce))
+    ) {
+      throw new HttpError(400, 'nonce must be a 128-bit hexadecimal value.');
     }
     if (
       body.replace_machine_id !== undefined &&
@@ -50,16 +57,42 @@ Deno.serve(async (request: Request): Promise<Response> => {
         });
     if (error) throw error;
     if (data?.allowed === true) {
-      if (body.offline_grace_hours === 360) {
-        const hours = data.kind === 'license' ? 360 : 24;
-        data.offline_grace_until = new Date(
-          Date.parse(data.server_time) + hours * 60 * 60 * 1000,
-        ).toISOString();
-      } else if (body.offline_grace_hours !== 72) {
-        data.offline_grace_until = new Date(
-          Date.parse(data.server_time) + 24 * 60 * 60 * 1000,
-        ).toISOString();
+      const hours = data.kind === 'license' ? 168 : 24;
+      data.offline_grace_until = new Date(
+        Date.parse(data.server_time) + hours * 60 * 60 * 1000,
+      ).toISOString();
+    }
+    if (typeof body.nonce === 'string') {
+      let licenseId = null;
+      if (data?.allowed === true && data.kind === 'license') {
+        const { data: license, error: licenseError } = await supabase
+          .from('licenses')
+          .select('id')
+          .eq('customer_id', customer.id)
+          .eq('status', 'active')
+          .lte('valid_from', data.server_time)
+          .or(`valid_until.is.null,valid_until.gt.${data.server_time}`)
+          .order('valid_from', { ascending: false })
+          .order('id', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (licenseError) throw licenseError;
+        if (!license?.id) throw new Error('Active license not found after validation.');
+        licenseId = license.id;
       }
+      const payload = {
+        ...data,
+        issued_at: data.server_time,
+        license_id: licenseId,
+        device_id: machineId,
+        user_id: user.id,
+        nonce: body.nonce,
+      };
+      const signed = await signEntitlement(
+        payload,
+        Deno.env.get('FADERDECK_ENTITLEMENT_PRIVATE_KEY'),
+      );
+      return jsonResponse({ signed_entitlement: signed });
     }
     return jsonResponse(data);
   } catch (error) {

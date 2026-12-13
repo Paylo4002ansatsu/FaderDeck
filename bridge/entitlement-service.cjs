@@ -4,9 +4,10 @@ const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const { generateDeviceHash, getDeviceHash, getMachineName } = require('./machine-id.cjs');
 const { getCurrentSession, invokeEdgeFunction } = require('./supabase-client.cjs');
 const { createSerialQueue } = require('../server-utils.cjs');
+const { verifyEntitlement } = require('./entitlement-signature.cjs');
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
-const MAX_GRACE_IN_MILLISECONDS = 15 * DAY_IN_MILLISECONDS;
+const MAX_GRACE_IN_MILLISECONDS = 7 * DAY_IN_MILLISECONDS;
 const OFFLINE_CACHE_KEY = 'faderdeck-offline-entitlement-v2';
 const OFFLINE_SIGNING_KEY = 'faderdeck-offline-signing-key-v1';
 
@@ -34,7 +35,7 @@ function deniedEntitlement(reason) {
   };
 }
 
-function normalizeEntitlement(value) {
+function normalizeEntitlement(value, allowLegacyGrace = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (typeof value.allowed !== 'boolean') return null;
   if (!['license', 'trial', 'none'].includes(value.kind)) return null;
@@ -63,8 +64,10 @@ function normalizeEntitlement(value) {
     (value.kind === 'none' ||
       graceUntil === null ||
       graceUntil <= serverTime ||
-      graceUntil >
-        serverTime + (value.kind === 'trial' ? DAY_IN_MILLISECONDS : MAX_GRACE_IN_MILLISECONDS) ||
+      (!allowLegacyGrace &&
+        graceUntil >
+          serverTime +
+            (value.kind === 'trial' ? DAY_IN_MILLISECONDS : MAX_GRACE_IN_MILLISECONDS)) ||
       (value.kind === 'trial' && value.expires_at === null) ||
       (value.kind === 'license' && !['solo_30', 'multi_50'].includes(value.plan_code)))
   ) {
@@ -139,6 +142,7 @@ function createEntitlementService({
   shouldPersistSession = () => true,
   refreshSession,
   getSavedSession,
+  verificationKey,
 } = {}) {
   let cached = null;
   let deviceHash;
@@ -194,7 +198,7 @@ function createEntitlementService({
               Buffer.from(signature, 'hex'),
               Buffer.from(snapshotSignature(contents, key), 'hex'),
             ))) ||
-        (!key && signature !== undefined)
+        !key
       ) {
         await removeOfflineCache();
         console.error('A integridade do acesso offline não pôde ser verificada.');
@@ -204,7 +208,23 @@ function createEntitlementService({
         await removeOfflineCache();
         return;
       }
-      const entitlement = normalizeEntitlement(snapshot.entitlement);
+      const signedPayload = snapshot.serverProof
+        ? verifyEntitlement(snapshot.serverProof, {
+            key: verificationKey,
+            deviceId: resolveDeviceHash(),
+            userId: snapshot.userId,
+          })
+        : null;
+      const entitlement = normalizeEntitlement(snapshot.entitlement, !snapshot.serverProof);
+      if (
+        snapshot.serverProof &&
+        (!signedPayload ||
+          JSON.stringify(normalizeEntitlement(signedPayload)) !== JSON.stringify(entitlement))
+      ) {
+        await removeOfflineCache();
+        console.error('A assinatura da licença offline é inválida.');
+        return;
+      }
       const now = wallNow();
       const requestStartedWall = Date.parse(snapshot.lastOnlineVerifiedAt);
       const lastSeen = Date.parse(snapshot.lastSeenClockAt);
@@ -231,10 +251,16 @@ function createEntitlementService({
         (snapshot.licenseStatus !== expectedStatus && !expiredSnapshot) ||
         snapshot.trialExpiresAt !==
           (entitlement?.kind === 'trial' ? entitlement.expires_at : null) ||
-        Date.parse(snapshot.sessionValidUntil) !==
+        ![
           requestStartedWall +
             Date.parse(entitlement?.offline_grace_until) -
-            Date.parse(entitlement?.server_time) ||
+            Date.parse(entitlement?.server_time),
+          requestStartedWall +
+            Math.min(
+              Date.parse(entitlement?.offline_grace_until) - Date.parse(entitlement?.server_time),
+              entitlement?.kind === 'trial' ? DAY_IN_MILLISECONDS : MAX_GRACE_IN_MILLISECONDS,
+            ),
+        ].includes(Date.parse(snapshot.sessionValidUntil)) ||
         !Number.isFinite(requestStartedWall) ||
         !Number.isFinite(lastSeen) ||
         !Number.isFinite(elapsed) ||
@@ -248,12 +274,17 @@ function createEntitlementService({
         userId: snapshot.userId,
         email: typeof snapshot.email === 'string' ? snapshot.email : null,
         entitlement,
+        serverProof: snapshot.serverProof ?? null,
         requestStartedAt: monotonicNow() - elapsed,
         requestStartedWall,
         lastSeen,
         expired: expiredSnapshot,
         serverTime: Date.parse(entitlement.server_time),
-        graceUntil: Date.parse(entitlement.offline_grace_until),
+        graceUntil: Math.min(
+          Date.parse(entitlement.offline_grace_until),
+          Date.parse(entitlement.server_time) +
+            (entitlement.kind === 'trial' ? DAY_IN_MILLISECONDS : MAX_GRACE_IN_MILLISECONDS),
+        ),
         expiresAt: entitlement.expires_at === null ? null : Date.parse(entitlement.expires_at),
       };
       if (!key) await saveOfflineCache();
@@ -327,6 +358,7 @@ function createEntitlementService({
       ).toISOString(),
       lastSeenClockAt: new Date(cached.lastSeen).toISOString(),
       entitlement,
+      ...(cached.serverProof ? { serverProof: cached.serverProof } : {}),
     };
     const key = await getSigningKey(true);
     await storage.setItem(
@@ -445,10 +477,12 @@ function createEntitlementService({
     }
 
     let response;
+    const nonce = randomBytes(16).toString('hex');
     try {
       response = await validateLicense({
         ...getDeviceDetails(),
-        offline_grace_hours: 360,
+        offline_grace_hours: 168,
+        nonce,
         ...(reactivate ? { reactivate: true } : {}),
         ...(replaceMachineId
           ? { replace_machine_id: replaceMachineId, confirm_transfer: true }
@@ -481,7 +515,13 @@ function createEntitlementService({
     }
 
     if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
-    const entitlement = normalizeEntitlement(response);
+    const signedPayload = verifyEntitlement(response?.signed_entitlement, {
+      key: verificationKey,
+      deviceId: deviceHash,
+      userId,
+      nonce,
+    });
+    const entitlement = normalizeEntitlement(signedPayload);
     if (!entitlement) {
       await clearCache();
       return deniedEntitlement('invalid_server_response');
@@ -493,6 +533,7 @@ function createEntitlementService({
       userId,
       email: typeof session.user.email === 'string' ? session.user.email : null,
       entitlement,
+      serverProof: response.signed_entitlement,
       requestStartedAt,
       requestStartedWall,
       lastSeen: requestStartedWall,
