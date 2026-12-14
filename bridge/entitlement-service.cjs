@@ -490,6 +490,14 @@ function createEntitlementService({
       });
     } catch (error) {
       if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+      const status = error?.context?.status ?? error?.status;
+      if (Number.isInteger(status) && status >= 100 && status <= 599) {
+        console.error(`Falha na validação de licença: a função Supabase retornou HTTP ${status}.`);
+      } else if (isNetworkFailure(error)) {
+        console.error('Falha de rede ao consultar a função Supabase de licença.');
+      } else {
+        console.error('Falha ao consultar a função Supabase de licença; status indisponível.');
+      }
       if (error?.code === 'APP_OUTDATED' || error?.status === 426) {
         await clearCache();
         return {
@@ -515,6 +523,11 @@ function createEntitlementService({
     }
 
     if (sequence !== validationSequence) return deniedEntitlement('validation_superseded');
+    if (!response?.signed_entitlement) {
+      console.error(
+        'A função license-validate retornou uma resposta sem assinatura. Verifique o deploy da função assinada no projeto Supabase configurado.',
+      );
+    }
     const signedPayload = verifyEntitlement(response?.signed_entitlement, {
       key: verificationKey,
       deviceId: deviceHash,
@@ -523,6 +536,13 @@ function createEntitlementService({
     });
     const entitlement = normalizeEntitlement(signedPayload);
     if (!entitlement) {
+      if (response?.signed_entitlement && !signedPayload) {
+        console.error(
+          'A resposta assinada de license-validate é inválida: verifique a chave privada no Supabase, a chave pública do aplicativo e os dados vinculados à requisição.',
+        );
+      } else if (signedPayload) {
+        console.error('A resposta assinada de license-validate contém dados de licença inválidos.');
+      }
       await clearCache();
       return deniedEntitlement('invalid_server_response');
     }

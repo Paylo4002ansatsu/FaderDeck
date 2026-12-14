@@ -222,6 +222,43 @@ test('does not use offline grace when the server rejects validation', async () =
   assert.equal((await service.getCachedEntitlement()).allowed, false);
 });
 
+test('reports unsigned, unverifiable and HTTP failures without logging credentials', async (t) => {
+  const entries = [];
+  t.mock.method(console, 'error', (...args) => entries.push(args.join(' ')));
+  const secret = 'sensitive-test-token';
+  const options = {
+    getSession: async () => ({ access_token: secret, user: { id: 'user' } }),
+    getDeviceHash: () => 'a'.repeat(64),
+  };
+  const unsigned = createService({
+    ...options,
+    validateLicense: async () => ({ ...validEntitlement(), token: secret }),
+  });
+  assert.equal((await unsigned.getEntitlement()).reason, 'invalid_server_response');
+  assert.match(entries.at(-1), /sem assinatura.*deploy/);
+
+  const invalid = createService({
+    ...options,
+    validateLicense: async () => ({
+      signed_entitlement: { payload: 'e30', signature: 'a'.repeat(86) },
+    }),
+  });
+  assert.equal((await invalid.getEntitlement()).reason, 'invalid_server_response');
+  assert.match(entries.at(-1), /assinada.*inválida.*chave privada/);
+
+  const failed = createService({
+    ...options,
+    validateLicense: async () => {
+      const error = new Error(secret);
+      error.context = { status: 500, body: secret };
+      throw error;
+    },
+  });
+  assert.equal((await failed.getEntitlement()).reason, 'server_validation_failed');
+  assert.match(entries.join(' '), /HTTP 500/);
+  assert.doesNotMatch(entries.join(' '), new RegExp(secret));
+});
+
 test('preserves a device limit response for the account interface', async () => {
   const devices = [{ machineId: 'a'.repeat(64), name: 'Computador', last_seen_at: null }];
   const service = createEntitlementService({
