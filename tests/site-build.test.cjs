@@ -20,10 +20,14 @@ test('hosting security headers apply to all portal routes', () => {
   assert.equal(headers['x-content-type-options'], 'nosniff');
   assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
   assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
+  assert.equal(headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
   assert.equal(headers['cache-control'], 'no-store, no-cache, must-revalidate, private');
   assert.match(headers['content-security-policy'], /(?:^|; )script-src 'self'(?:;|$)/);
+  assert.match(headers['content-security-policy'], /(?:^|; )style-src 'self'(?:;|$)/);
+  assert.doesNotMatch(headers['content-security-policy'], /unsafe-inline|unsafe-eval/);
   assert.match(headers['content-security-policy'], /(?:^|; )frame-ancestors 'self'(?:;|$)/);
   assert.match(headers['content-security-policy'], /https:\/\/\*\.supabase\.co/);
+  assert.equal(headers['access-control-allow-origin'], undefined);
 });
 
 test('production site includes its pages, internal links and referenced assets', (t) => {
@@ -64,6 +68,12 @@ test('production site includes its pages, internal links and referenced assets',
     const pagePath = path.join(output, page);
     assert.ok(fs.existsSync(pagePath), `missing page ${page}`);
     const html = fs.readFileSync(pagePath, 'utf8');
+    assert.doesNotMatch(html, /\sstyle\s*=/i, `${page}: inline style attributes conflict with CSP`);
+    assert.doesNotMatch(html, /<style\b/i, `${page}: inline style blocks conflict with CSP`);
+    const inlineScript = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].find(
+      ([, attributes, body]) => !/\bsrc\s*=/.test(attributes) && body.trim(),
+    );
+    assert.equal(inlineScript, undefined, `${page}: inline scripts conflict with CSP`);
     if (page === 'guia-midi-windows.html') {
       const reaperImages = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*reaper[^"]*\.png)"[^>]*>/g)];
       assert.equal(reaperImages.length, 8);

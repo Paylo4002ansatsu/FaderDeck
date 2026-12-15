@@ -426,7 +426,7 @@ test('landing identifica a ilustração e inclui as capturas reais', () => {
   assert.match(styles, /@media\(max-width:720px\)\{\.product-showcase\{grid-template-columns:1fr/);
   assert.match(styles, /IBM Plex Mono/);
   for (const color of ['#40ded0', '#f8b84e', '#6f9cff', '#c18bff', '#ff7187']) {
-    assert.match(html, new RegExp(color));
+    assert.match(styles, new RegExp(color));
   }
   for (const font of [
     'inter-400.woff2',

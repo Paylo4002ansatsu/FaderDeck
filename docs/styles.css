@@ -100,3 +100,10 @@ button:disabled{opacity:1;cursor:not-allowed;background:#343e3b;color:#e4ece8}
 .platform-button.is-unavailable,#smart-download.is-unavailable{opacity:1;filter:none;background:#343e3b;color:#e4ece8}
 .platform-button.is-unavailable *{color:#e4ece8}
 .back-to-top:not(.is-visible){visibility:hidden}
+
+/* Dados visuais estáticos do palco: mantidos na folha externa para CSP sem estilos inline. */
+.stage-hero-lane:nth-child(1){--color:#40ded0;--pos:28%}
+.stage-hero-lane:nth-child(2){--color:#f8b84e;--pos:42%}
+.stage-hero-lane:nth-child(3){--color:#6f9cff;--pos:24%}
+.stage-hero-lane:nth-child(4){--color:#c18bff;--pos:50%}
+.stage-hero-lane:nth-child(5){--color:#ff7187;--pos:64%}

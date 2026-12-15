@@ -3,6 +3,7 @@ export const SITE_ORIGIN = 'https://faderdeck.com.br';
 const WEB_ORIGINS = new Set([
   SITE_ORIGIN,
   'https://www.faderdeck.com.br',
+  'https://app.faderdeck.com.br',
   'https://fader-deck.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',

@@ -58,13 +58,21 @@ test('semver comparison handles numeric components and prereleases correctly', (
   assert.equal(security.compareSemver('01.0.0', '1.0.0'), null);
 });
 
-test('a current client without a JWT is rejected with HTTP 401', async () => {
-  const result = await security.authorizeClientRequest(request({ 'x-app-version': '1.0.12' }), {
-    minVersion: '1.0.12',
-    verifyJwt: async () => ({ id: 'user' }),
-  });
+test('a cookie without an Authorization Bearer JWT is rejected with HTTP 401', async () => {
+  let verified = false;
+  const result = await security.authorizeClientRequest(
+    request({ 'x-app-version': '1.0.12', Cookie: 'sb-access-token=cookie-only' }),
+    {
+      minVersion: '1.0.12',
+      verifyJwt: async () => {
+        verified = true;
+        return { id: 'user' };
+      },
+    },
+  );
   assert.equal(result.response.status, 401);
   assert.equal((await result.response.json()).error, 'A valid Bearer token is required.');
+  assert.equal(verified, false);
 });
 
 test('an invalid JWT is rejected with HTTP 401 and a valid JWT passes', async () => {
@@ -100,9 +108,11 @@ test('web CORS allows the supported origins and rejects unrelated origins', asyn
   for (const origin of [
     'https://faderdeck.com.br',
     'https://www.faderdeck.com.br',
+    'https://app.faderdeck.com.br',
     'https://fader-deck.vercel.app',
     'https://custom.example',
     'https://unrelated.example',
+    'https://faderdeck.com.br.attacker.example',
   ]) {
     const result = addWebCors(
       new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }),
@@ -111,8 +121,11 @@ test('web CORS allows the supported origins and rejects unrelated origins', asyn
     );
     assert.equal(
       result.headers.get('access-control-allow-origin'),
-      origin === 'https://unrelated.example' ? null : origin,
+      ['https://unrelated.example', 'https://faderdeck.com.br.attacker.example'].includes(origin)
+        ? null
+        : origin,
     );
+    assert.notEqual(result.headers.get('access-control-allow-origin'), '*');
     assert.equal(
       result.headers.get('cache-control'),
       'no-store, no-cache, must-revalidate, private',

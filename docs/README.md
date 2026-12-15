@@ -65,10 +65,12 @@ no bundle do navegador; nunca configure uma chave `secret` ou `service_role`
 com o prefixo `VITE_`.
 
 Configure `https://faderdeck.com.br/` como URL de redirecionamento permitida no
-Supabase Auth. As Edge Functions aceitam também o domínio com `www` e o endereço
-Vercel anterior durante a transição. O segredo opcional `FADERDECK_WEB_URL`
-adiciona uma origem HTTPS autorizada; o retorno de produção permanece no domínio
-principal.
+Supabase Auth. A allowlist CORS das Edge Functions inclui explicitamente
+`https://faderdeck.com.br`, `https://www.faderdeck.com.br` e
+`https://app.faderdeck.com.br`. O alias Vercel anterior permanece permitido
+durante a transição; `localhost:5173` e `127.0.0.1:5173` são origens explícitas
+de desenvolvimento. O segredo opcional `FADERDECK_WEB_URL` adiciona uma origem
+HTTPS exata; nenhuma dessas respostas usa `Access-Control-Allow-Origin: *`.
 
 Links de confirmação e demais OTPs de e-mail compartilham a expiração de
 24 horas (`auth.email.otp_expiry` / `mailer_otp_exp` no Supabase Auth). Um
@@ -102,25 +104,49 @@ configuração.
 
 ## Cabeçalhos de segurança
 
-O `vercel.json` aplica em todas as rotas `nosniff`, `X-Frame-Options:
-SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin` e
-`Cache-Control: no-store, no-cache, must-revalidate, private`. Por segurança,
+O `vercel.json` aplica em todas as rotas `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: SAMEORIGIN`, `Referrer-Policy:
+strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(),
+geolocation=()` e `Cache-Control: no-store, no-cache, must-revalidate, private`.
+O site não precisa de acesso à câmera, ao microfone ou à localização; a leitura
+do QR pode continuar sendo feita pelo app de câmera do dispositivo. Por segurança,
 nem os assets públicos são armazenados em cache; qualquer otimização futura
 deve limitar cache público a arquivos com versão/hash, nunca ao HTML ou a dados
 de conta. A ponte responde com `X-Frame-Options: DENY`, `nosniff` e a mesma
 política de cache, inclusive em erros.
 
-A CSP permite scripts somente da própria origem e estilos inline necessários
-ao HTML atual; imagens e fontes podem usar a própria origem e `data:`.
-Conexões são limitadas à própria origem e a `https://*.supabase.co` e
-`wss://*.supabase.co`, para Auth e Edge Functions; objetos são proibidos,
-`base-uri` e formulários são restritos à origem, e `frame-ancestors 'self'`
-impede incorporação por outros sites. O domínio específico do Supabase é
-configurado no build e não está fixado no repositório: antes do deploy, confirme
-que `VITE_SUPABASE_URL` corresponde a essa lista. Para um domínio Supabase
-personalizado, acrescente explicitamente sua origem HTTPS (e WSS, se necessária)
-à CSP antes da publicação. Um servidor estático diferente da Vercel precisa
-configurar os mesmos cabeçalhos no próprio servidor; o Vite não os aplica.
+A CSP permite scripts e folhas de estilo apenas da própria origem, sem
+`'unsafe-inline'` ou `'unsafe-eval'`. Os cinco estilos inline estáticos da
+ilustração do palco foram movidos para `styles.css`, portanto não são necessários
+hashes nem nonces. Imagens e fontes também podem usar `data:`. Conexões são
+limitadas à própria origem e a `https://*.supabase.co` e `wss://*.supabase.co`,
+para Auth e Edge Functions; objetos são proibidos, `base-uri` e formulários são
+restritos à origem, e `frame-ancestors 'self'` impede incorporação por outros
+sites. Antes do deploy, confirme que `VITE_SUPABASE_URL` corresponde a essa
+allowlist. Para um domínio Supabase personalizado, acrescente explicitamente sua
+origem HTTPS (e WSS, se necessária) à CSP. Um servidor estático diferente da
+Vercel precisa configurar os mesmos cabeçalhos no próprio servidor; o Vite não
+os aplica.
+
+A Vercel serve arquivos estáticos e não define `Access-Control-Allow-Origin`
+global: esses recursos não precisam de CORS para navegação normal. As operações
+web cross-origin `create-checkout` e `account-delete` usam o helper CORS das Edge
+Functions: ele remove qualquer valor preexistente e reflete a origem somente
+quando corresponde à allowlist exata; respostas incluem `Vary: Origin` e não
+expõem wildcard. As demais funções chamadas pelo aplicativo desktop não dependem
+de CORS de navegador. CORS limita leitura no browser, mas não substitui a
+autenticação Bearer validada no servidor.
+
+O alerta Anti-CSRF do OWASP ZAP é um falso positivo para as rotas web atuais: a
+Vercel não hospeda endpoints próprios de mutação, e as funções comerciais
+(`create-checkout`, `account-delete`, `license-validate`, `trial-start`,
+`trial-status` e `device-remove`) exigem um JWT no cabeçalho
+`Authorization: Bearer ...`, validado pelo Supabase Auth. A sessão do portal é
+enviada pelo SDK como Bearer; não há autenticação dessas mutações por cookie
+ambiental. Um cookie isolado não autentica a requisição (há teste automatizado
+para esse caso). O webhook da InfinitePay é a exceção intencional: é uma chamada
+servidor-a-servidor sem sessão de usuário e confirma pagamento consultando o
+provedor, não usando cookies do navegador.
 
 Os formulários de conta usam o SDK e têm fallback POST, não GET. Links de
 autenticação do Supabase ainda podem chegar com código ou `token_hash` na query
